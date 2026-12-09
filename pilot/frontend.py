@@ -6,6 +6,16 @@ from django.middleware.csrf import get_token
 from django.shortcuts import render
 
 
+def viewer(request):
+    user = request.user
+    if not user.is_authenticated:
+        return None
+    profile = getattr(user, "profile", None)
+    return {"name": profile.full_name if profile else user.get_username(),
+            "role": "organization" if user.is_staff else getattr(profile, "role", ""),
+            "unread": user.notifications.filter(read_at__isnull=True).count()}
+
+
 def page(request, screen, title, **data):
     manifest = settings.BASE_DIR / "assets" / "ui" / "manifest.json"
     entry = json.loads(manifest.read_text(encoding="utf-8"))["frontend/main.jsx"]
@@ -15,6 +25,7 @@ def page(request, screen, title, **data):
         "styles": ["ui/" + name for name in entry.get("css", [])],
         "state": {
             "screen": screen,
+            "viewer": viewer(request),
             "csrf": get_token(request),
             "messages": [str(message) for message in get_messages(request)],
             **data,
