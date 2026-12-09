@@ -1,6 +1,6 @@
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from threading import Barrier
 from unittest import skipUnless
 
@@ -240,3 +240,12 @@ class BoardOrderTests(TransactionTestCase):
             closet.submit_request(uuid.uuid4(), "x", "pants" if size.isdigit() else "shirt", size, [shift])
         sizes = [(row["kind"], row["size"]) for row in closet.board()["rows"]]
         self.assertEqual(sizes, [("shirt", s) for s in ("S", "M", "L", "XL")] + [("pants", "38"), ("pants", "40")])
+
+
+class ShiftLabelTests(TransactionTestCase):
+    def test_label_is_local_time_and_shows_end_date_across_days(self):
+        utc = dt_timezone.utc  # stored values come back from the database in UTC
+        same_day = Shift(starts_at=datetime(2026, 12, 9, 9, 0, tzinfo=utc), ends_at=datetime(2026, 12, 9, 11, 0, tzinfo=utc), location="A")
+        multi_day = Shift(starts_at=datetime(2026, 12, 9, 9, 0, tzinfo=utc), ends_at=datetime(2026, 12, 12, 11, 0, tzinfo=utc), location="B")
+        self.assertEqual(str(same_day), "09/12 16:00–18:00 · A")
+        self.assertEqual(str(multi_day), "09/12 16:00–12/12 18:00 · B")
