@@ -19,7 +19,9 @@ REFUSED = (Status.DECLINED, Status.RELEASED)
 
 
 def normalize_size(value):
-    return re.sub(r"\s+", " ", value).strip().upper()
+    """Collapse spaces, upper-case, and drop a trailing "cm" after a number so 170, 170cm and 170 cm are one size."""
+    size = re.sub(r"\s+", " ", value).strip().upper()
+    return re.sub(r"(?<=\d) ?CM\.?$", "", size)
 
 
 def committed(obj):
