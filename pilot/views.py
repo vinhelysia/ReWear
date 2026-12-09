@@ -1,0 +1,113 @@
+import uuid
+
+from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
+from django.db import transaction
+from django.db.models import Count, F, Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from .models import Intake, Reservation, Uniform
+
+
+def inventory():
+    used = Count("bookings", filter=Q(bookings__status__in=[
+        Reservation.Status.HELD, Reservation.Status.COLLECTED,
+    ]))
+    return Uniform.objects.annotate(available=F("received") - used)
+
+
+@never_cache
+@require_GET
+def home(request):
+    if "parent_id" not in request.session:
+        request.session["parent_id"] = str(uuid.uuid4())
+    sizes = Uniform.objects.order_by("size").values_list("size", flat=True).distinct()
+    size = request.GET.get("size", "")
+    stock = inventory()
+    if size.isascii() and size.isdigit() and len(size) <= 3:
+        stock = stock.filter(size=int(size))
+    rows = [(item, uuid.uuid4()) for item in stock]
+    wallet = Reservation.objects.filter(owner=request.session["parent_id"]).select_related("uniform").order_by("-created")
+    return render(request, "pilot/home.html", {"rows": rows, "sizes": sizes, "size": size, "wallet": wallet})
+
+
+@require_POST
+@transaction.atomic
+def reserve(request, pk):
+    owner = request.session.get("parent_id")
+    if not owner:
+        messages.error(request, "Hãy mở danh sách đồng phục trước khi giữ chỗ.")
+        return redirect("home")
+    try:
+        request_id = uuid.UUID(request.POST.get("request_id", ""))
+    except ValueError:
+        messages.error(request, "Phiên giữ chỗ chưa hợp lệ. Vui lòng thử lại.")
+        return redirect("home")
+    item = get_object_or_404(Uniform.objects.select_for_update(), pk=pk)
+    previous = Reservation.objects.filter(owner=owner, request_id=request_id).first()
+    if previous:
+        return redirect("ticket", code=previous.code)
+    if inventory().get(pk=item.pk).available < 1:
+        messages.error(request, "Chiếc cuối của cỡ này đã có người giữ. Hãy chọn cỡ khác.")
+        return redirect("home")
+    booking = Reservation.objects.create(owner=owner, request_id=request_id, uniform=item)
+    return redirect("ticket", code=booking.code)
+
+
+@never_cache
+@require_GET
+def ticket(request, code):
+    booking = get_object_or_404(Reservation.objects.select_related("uniform"), owner=request.session.get("parent_id"), code=code)
+    return render(request, "pilot/ticket.html", {"booking": booking})
+
+
+@require_POST
+def cancel(request, code):
+    booking = get_object_or_404(Reservation, owner=request.session.get("parent_id"), code=code)
+    Reservation.objects.filter(pk=booking.pk, status=Reservation.Status.HELD).update(
+        status=Reservation.Status.RELEASED, handled_at=timezone.now())
+    return redirect("ticket", code=code)
+
+
+@staff_member_required
+@never_cache
+def desk(request):
+    booking = None
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "intake":
+            item = get_object_or_404(Uniform, pk=request.POST.get("item") if request.POST.get("item", "").isdigit() else 0)
+            qty = request.POST.get("qty", "")
+            if qty.isascii() and qty.isdigit() and 1 <= len(qty) <= 3 and int(qty) > 0:
+                try:
+                    intake_id = uuid.UUID(request.POST.get("request_id", ""))
+                except ValueError:
+                    messages.error(request, "Mở lại bàn nhận và thử lại.")
+                    return redirect("desk")
+                with transaction.atomic():
+                    _, created = Intake.objects.get_or_create(request_id=intake_id, defaults={
+                        "uniform": item, "quantity": int(qty), "counted_by": request.user})
+                    if created:
+                        Uniform.objects.filter(pk=item.pk).update(received=F("received") + int(qty))
+                messages.success(request, f"Đã thêm {int(qty)} chiếc {item} vào kho." if created else "Lượt nhập này đã được ghi.")
+            else:
+                messages.error(request, "Nhập số lượng từ 1 đến 999.")
+            return redirect("desk")
+        code = request.POST.get("code", "").strip().upper()
+        booking = Reservation.objects.select_related("uniform").filter(code=code).first()
+        if not booking:
+            messages.error(request, "Không tìm thấy mã phiếu.")
+        elif action in ("collect", "release"):
+            status = Reservation.Status.COLLECTED if action == "collect" else Reservation.Status.RELEASED
+            changed = Reservation.objects.filter(pk=booking.pk, status=Reservation.Status.HELD).update(
+                status=status, handled_by=request.user, handled_at=timezone.now())
+            messages.info(request, status.label if changed else "Phiếu đã được xử lý trước đó.")
+            return redirect("desk")
+    return render(request, "pilot/desk.html", {
+        "booking": booking, "items": Uniform.objects.all(), "intake_id": uuid.uuid4(),
+        "holds": Reservation.objects.filter(status=Reservation.Status.HELD).select_related("uniform").order_by("created"),
+        "handed": Reservation.objects.filter(status=Reservation.Status.COLLECTED).count(),
+    })

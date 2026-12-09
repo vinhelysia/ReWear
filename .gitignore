@@ -1,2 +1,9 @@
 /_site/
 /rewear-hackathon.txt
+/.venv/
+/local.sqlite3
+/staticfiles/
+__pycache__/
+*.pyc
+.env
+.env.*

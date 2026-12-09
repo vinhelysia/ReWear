@@ -21,6 +21,7 @@ jobs:
       - name: Build the static homepage
         run: |
           install -D -m 0644 rewear-preview.html _site/index.html
+          install -D -m 0644 assets/rewear.css _site/assets/rewear.css
           test -s _site/index.html
       - uses: actions/upload-pages-artifact@v5
         with:
