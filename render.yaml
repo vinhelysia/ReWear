@@ -11,10 +11,12 @@ services:
     runtime: python
     plan: free
     region: singapore
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    buildCommand: npm ci --include=dev && npm run build && pip install -r requirements.txt && python manage.py collectstatic --noinput
     startCommand: python manage.py migrate --noinput && python manage.py prepare_staff && gunicorn pilot.wsgi:application --bind 0.0.0.0:$PORT
     healthCheckPath: /health/
     envVars:
+      - key: NODE_VERSION
+        value: "24"
       - key: PYTHON_VERSION
         value: 3.14.5
       - key: SECRET_KEY

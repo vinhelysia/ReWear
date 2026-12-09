@@ -1,0 +1,242 @@
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from threading import Barrier
+from unittest import skipUnless
+
+from django.contrib.auth import get_user_model
+from django.db import connection, connections
+from django.test import Client, TransactionTestCase
+from django.utils import timezone
+
+from . import closet
+from .models import Bag, ClosetItem, ClosetRequest, FollowUp, Shift
+
+
+class ClosetTests(TransactionTestCase):
+    def setUp(self):
+        now = timezone.now()
+        self.shift = Shift.objects.create(starts_at=now - timedelta(minutes=5), ends_at=now + timedelta(hours=4), location="Phòng CLB")
+        self.desk = Client()
+        self.staff = get_user_model().objects.create_user(username="vol", is_staff=True, password="S0-long-test-pass")
+        self.desk.force_login(self.staff)
+
+    def ask(self, name, size="M", kind="shirt", client=None, key=None):
+        response = (client or Client()).post("/tu-ao/can/", {"request_id": key or uuid.uuid4(), "display_name": name, "kind": kind,
+                                                            "size": size, "shifts": [self.shift.pk]})
+        self.assertEqual(response.status_code, 302, response.content[:200])
+        return ClosetRequest.objects.get(ticket=response["Location"].rstrip("/").split("/")[-1])
+
+    def receive(self, lines, bag=""):
+        data = {"bag": bag, "kind": [l[0] for l in lines], "size": [l[1] for l in lines], "qty": [str(l[2]) for l in lines]}
+        return self.desk.post("/ban-tu-ao/nhan-tui/", data)
+
+    def board(self):
+        return Client().get("/tu-ao/bang.json").json()
+
+    def test_three_minute_demo(self):
+        students = [self.ask(name) for name in ("An", "Bình", "Chi", "Dũng", "Em")]
+        self.assertEqual(self.board()["summary"], "0 bạn đã nhận · 0 bạn có áo chờ thử · 5 bạn còn thiếu áo")
+
+        donor = Client()
+        donor.post("/tu-ao/tang/", {"donor_name": "Chị Hoa", "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"],
+                                    "watch": ["shirt:L"]})
+        bag = Bag.objects.get()
+        self.assertEqual(sum(line.declared for line in bag.lines.all()), 8)
+        self.receive([("shirt", "M", 3), ("shirt", "L", 5)], str(bag.token))
+        for student in students:
+            student.refresh_from_db()
+        self.assertEqual([s.status for s in students], ["held"] * 3 + ["waiting"] * 2)  # longest waiting first
+        self.assertEqual(len({s.code for s in students[:3]}), 3)
+        self.assertEqual(self.board()["summary"], "0 bạn đã nhận · 3 bạn có áo chờ thử · 2 bạn còn thiếu áo")
+
+        first = students[0]
+        self.assertEqual(self.desk.post("/ban-tu-ao/trao/", {"code": first.code}).status_code, 302)
+        first.refresh_from_db()
+        self.assertEqual(first.status, "received")
+        self.assertEqual(self.board()["summary"], "1 bạn đã nhận · 2 bạn có áo chờ thử · 2 bạn còn thiếu áo")
+        self.assertEqual(self.board()["fit"], "1 trong 5 bạn đã nhận được áo đúng cỡ")
+
+        page = donor.get(f"/tu-ao/tui/{bag.token}/").context["state"]["bag"]
+        self.assertEqual((page["counted"], page["given"], page["held"]), (8, 1, 2))
+
+    def test_code_works_once_and_unknown_code_is_harmless(self):
+        self.receive([("shirt", "M", 1)])
+        student = self.ask("An")
+        code = ClosetRequest.objects.get(pk=student.pk).code
+        self.assertTrue(closet.collect(code, self.staff))
+        self.assertFalse(closet.collect(code, self.staff) is True)
+        self.assertIsNone(closet.collect("NOPE123456", self.staff))
+        self.assertEqual(ClosetItem.objects.filter(status="given").count(), 1)
+
+    def test_swap_frees_the_shirt_for_the_next_person_and_keeps_queue_priority(self):
+        self.receive([("shirt", "M", 1), ("shirt", "L", 1)])
+        first, second = self.ask("An"), self.ask("Bình")
+        first.refresh_from_db()
+        self.assertEqual(first.status, "held")
+        first_item = first.item_id
+        self.desk.post("/ban-tu-ao/doi-co/", {"code": first.code, "size": "l"})
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.size, first.status, first.swaps), ("L", "held", 1))
+        self.assertNotEqual(first.item_id, first_item)
+        self.assertEqual((second.status, second.item_id), ("held", first_item))  # the tried-on shirt goes to the next person
+
+    def test_student_can_swap_and_cancel_from_their_own_ticket(self):
+        waiting = self.ask("An", "XL")
+        page = Client().get(f"/tu-ao/phieu/{waiting.ticket}/")
+        self.assertEqual(page.context["state"]["ticket"]["position"], 1)
+        Client().post(f"/tu-ao/phieu/{waiting.ticket}/doi-co/", {"size": "S"})
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.size, "S")
+        Client().post(f"/tu-ao/phieu/{waiting.ticket}/huy/")
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.status, "cancelled")
+        self.assertEqual(Client().post(f"/tu-ao/phieu/{uuid.uuid4()}/huy/").status_code, 404)
+
+    def test_hold_expires_with_the_shift_and_returns_to_the_queue(self):
+        self.receive([("shirt", "M", 1)])
+        first, second = self.ask("An"), self.ask("Bình")
+        first.refresh_from_db()
+        self.assertEqual(first.status, "held")
+        Shift.objects.filter(pk=self.shift.pk).update(ends_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(closet.sweep(), 1)
+        first.refresh_from_db()
+        self.assertEqual((first.status, first.code, first.item_id), ("waiting", None, None))
+        self.assertEqual(ClosetItem.objects.get().status, "available")
+        self.assertFalse(closet.collect("ANYTHING1", self.staff))
+        later = Shift.objects.create(starts_at=timezone.now(), ends_at=timezone.now() + timedelta(hours=2), location="Cổng B")
+        first.shifts.add(later)
+        closet.allocate()
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, second.status), ("held", "waiting"))  # earlier request wins when a shift reopens
+
+    def test_closing_a_shift_releases_unclaimed_holds(self):
+        self.receive([("shirt", "M", 1)])
+        self.ask("An")
+        self.desk.post(f"/ban-tu-ao/ca/{self.shift.pk}/dong/")
+        self.assertEqual(ClosetRequest.objects.get().status, "waiting")
+        self.assertEqual(ClosetItem.objects.get().status, "available")
+
+    def test_privacy_validation_and_retry(self):
+        key = uuid.uuid4()
+        student = self.ask("Nguyễn Văn Bí Mật", key=key)
+        self.ask("Nguyễn Văn Bí Mật", key=key)
+        self.assertEqual(ClosetRequest.objects.count(), 1)
+        self.assertNotIn("Bí Mật", Client().get("/tu-ao/bang.json").content.decode())
+        self.assertNotIn("Bí Mật", Client().get(f"/tu-ao/tui/{self.make_bag().token}/").content.decode())
+        for bad in ({"size": "<script>"}, {"display_name": ""}, {"kind": "tank"}):
+            data = {"request_id": uuid.uuid4(), "display_name": "A", "kind": "shirt", "size": "M", "shifts": [self.shift.pk], **bad}
+            Client().post("/tu-ao/can/", data)
+        self.assertEqual(ClosetRequest.objects.count(), 1)
+        self.assertEqual(student.status, "waiting")
+        self.assertEqual(Client().get("/ban-tu-ao/").status_code, 302)
+        self.assertEqual(Client().post("/ban-tu-ao/trao/", {"code": "X"}).status_code, 302)
+        self.assertEqual(Client().get("/tu-ao/phieu/" + str(uuid.uuid4()) + "/").status_code, 404)
+
+    def make_bag(self):
+        return Bag.objects.create(donor_name="x")
+
+    def test_bag_counts_once_and_watch_alert(self):
+        bag = self.make_bag()
+        self.receive([("shirt", "L", 2)], str(bag.token))
+        self.receive([("shirt", "L", 9)], str(bag.token))  # double submit
+        self.assertEqual(ClosetItem.objects.count(), 2)
+        Client().post(f"/tu-ao/tui/{bag.token}/theo-doi/", {"kind": "shirt", "size": "xl"})
+        self.ask("An", "XL")
+        watches = Client().get(f"/tu-ao/tui/{bag.token}/trang-thai.json").json()["watches"]
+        self.assertEqual(watches[0]["missing"], 1)
+        self.assertIn("<svg", Client().get(f"/tu-ao/tui/{bag.token}/").context["state"]["qr"]["svg"])
+
+    def test_follow_up_is_optional_voluntary_and_aggregated(self):
+        self.receive([("shirt", "M", 1)])
+        student = self.ask("An")
+        client = Client()
+        client.post(f"/tu-ao/phieu/{student.ticket}/phan-hoi/", {"answer": "worn"})
+        self.assertEqual(FollowUp.objects.count(), 0)  # not received yet
+        self.desk.post("/ban-tu-ao/trao/", {"code": ClosetRequest.objects.get().code})
+        for _ in range(2):
+            client.post(f"/tu-ao/phieu/{student.ticket}/phan-hoi/", {"answer": "worn"})
+        self.assertEqual(self.board()["followUp"], {"worn": 1, "answered": 1})
+
+    def test_shift_form_and_desk_receive_validation(self):
+        past = (timezone.localtime() - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M")
+        self.desk.post("/ban-tu-ao/ca/", {"starts_at": past, "ends_at": past, "location": "A"})
+        self.assertEqual(Shift.objects.count(), 1)
+        self.assertEqual(self.receive([("shirt", "M", 0)]).status_code, 302)
+        self.assertEqual(Bag.objects.count(), 0)
+        self.assertEqual(self.receive([("shirt", "M", 1000)]).status_code, 302)
+        self.assertEqual(ClosetItem.objects.count(), 0)
+
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
+    def test_simultaneous_collect_and_allocation_never_double_book(self):
+        self.receive([("shirt", "M", 1)])
+        students = [self.ask("An"), self.ask("Bình")]
+        code = ClosetRequest.objects.get(status="held").code
+        barrier = Barrier(2, timeout=15)
+
+        def collect(_):
+            try:
+                barrier.wait()
+                return closet.collect(code, self.staff)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(map(bool, pool.map(collect, range(2)))), [False, True])
+        self.assertEqual(ClosetRequest.objects.filter(status="held").count(), 0)
+        self.assertEqual(ClosetItem.objects.filter(status="given").count(), 1)
+        self.assertEqual(students[0].pk != students[1].pk, True)
+
+    @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
+    def test_parallel_requests_for_the_last_shirt(self):
+        self.receive([("shirt", "M", 1)])
+        barrier = Barrier(3, timeout=15)
+
+        def ask(name):
+            try:
+                barrier.wait()
+                return self.ask(name).pk
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(ask, ["A", "B", "C"]))
+        self.assertEqual(ClosetRequest.objects.filter(status="held").count(), 1)
+        self.assertEqual(ClosetItem.objects.filter(status="held").count(), 1)
+
+
+class DemoCommandTests(TransactionTestCase):
+    def test_seed_and_reset_touch_only_demo_rows_and_refuse_on_render(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from django.test import override_settings
+        from io import StringIO
+
+        real_shift = Shift.objects.create(starts_at=timezone.now(), ends_at=timezone.now() + timedelta(hours=1), location="Thật")
+        real = closet.submit_request(uuid.uuid4(), "Người thật", "shirt", "XL", [real_shift])[0]
+        out = StringIO()
+        call_command("seed_closet_demo", stdout=out)
+        call_command("seed_closet_demo", stdout=out)  # idempotent
+        self.assertEqual(ClosetRequest.objects.filter(demo=True).count(), 5)
+        self.assertEqual(Bag.objects.filter(demo=True).count(), 1)
+        names = list(ClosetRequest.objects.filter(demo=True).order_by("created").values_list("display_name", flat=True))
+        self.assertEqual(names[0], "Minh Anh")
+        with self.assertRaises(CommandError):
+            call_command("reset_closet_demo", stdout=out)  # needs --yes
+        call_command("reset_closet_demo", "--yes", stdout=out)
+        self.assertEqual(ClosetRequest.objects.filter(demo=True).count() + Shift.objects.filter(demo=True).count(), 0)
+        self.assertTrue(ClosetRequest.objects.filter(pk=real.pk).exists())
+        self.assertTrue(Shift.objects.filter(pk=real_shift.pk).exists())
+        with override_settings(ON_RENDER=True), self.assertRaises(CommandError):
+            call_command("seed_closet_demo", stdout=out)
+
+
+class BoardOrderTests(TransactionTestCase):
+    def test_sizes_are_listed_s_m_l_xl_then_numeric(self):
+        shift = Shift.objects.create(starts_at=timezone.now(), ends_at=timezone.now() + timedelta(hours=1), location="A")
+        for size in ("XL", "40", "S", "L", "M", "38"):
+            closet.submit_request(uuid.uuid4(), "x", "pants" if size.isdigit() else "shirt", size, [shift])
+        sizes = [(row["kind"], row["size"]) for row in closet.board()["rows"]]
+        self.assertEqual(sizes, [("shirt", s) for s in ("S", "M", "L", "XL")] + [("pants", "38"), ("pants", "40")])
