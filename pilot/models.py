@@ -2,6 +2,7 @@ import secrets
 import uuid
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 def pickup_code():
@@ -194,7 +195,9 @@ class Shift(models.Model):
         ordering = ["starts_at", "id"]
 
     def __str__(self):
-        return f"{self.starts_at:%d/%m %H:%M}–{self.ends_at:%H:%M} · {self.location}"
+        start, end = timezone.localtime(self.starts_at), timezone.localtime(self.ends_at)
+        end_text = f"{end:%H:%M}" if end.date() == start.date() else f"{end:%d/%m %H:%M}"
+        return f"{start:%d/%m %H:%M}–{end_text} · {self.location}"
 
 
 class Bag(models.Model):
