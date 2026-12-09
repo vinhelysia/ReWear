@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#244a3b">
+<title>ReWear. — Đồng phục truyền khóa</title>
+<style>
+:root {
+  color-scheme: light;
+  --forest: #244a3b; --ink: #203c31; --sage: #66836d; --pale: #dfe9dc;
+  --paper: #f8f7ef; --white: #fffefa; --muted: #52645a; --line: #d6ded3;
+  --radius: 18px;
+  font-family: Inter, "Segoe UI", Arial, sans-serif; color: var(--ink); background: var(--paper);
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select { font: inherit; }
+button, select, summary { cursor: pointer; }
+button { color: inherit; }
+button:disabled { cursor: default; }
+button, a, input, select, summary { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #a25420; outline-offset: 3px; }
+[hidden] { display: none !important; }
+a { color: inherit; text-decoration: none; }
+p, h1, h2, h3, figure, dl, dd { margin: 0; }
+p { line-height: 1.55; }
+h1, h2, h3 { text-wrap: balance; }
+.wrap { width: min(100% - 88px, 1248px); margin-inline: auto; }
+.skip { position: absolute; top: -100px; left: 16px; z-index: 10; padding: 12px; background: white; }
+.skip:focus { top: 8px; }
+.top { background: var(--white); border-bottom: 1px solid var(--line); }
+.top-inner { min-height: 78px; display: flex; align-items: center; gap: 38px; position: relative; }
+.brand { color: var(--forest); font-size: 29px; font-weight: 760; letter-spacing: -1.5px; display: inline-flex; align-items: center; gap: 11px; line-height: 1; }
+.brand-symbol { width: 26px; height: 26px; display: inline-block; border: 2.5px solid currentColor; border-top-color: transparent; border-radius: 50%; transform: rotate(-19deg); position: relative; }
+.brand-symbol::after { content: ""; position: absolute; left: 16px; top: -2px; border-top: 2.5px solid; border-left: 2.5px solid; width: 9px; height: 9px; transform: rotate(8deg); }
+.top nav { margin-left: auto; display: flex; align-items: center; gap: 30px; }
+.top nav a, .simple-link { font-size: 14px; font-weight: 650; }
+.top nav a:hover, .simple-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 46px; padding: 11px 19px; border: 1px solid transparent; border-radius: 9px; font-weight: 680; line-height: 1.25; text-align: center; }
+.primary { background: var(--forest); color: white; }
+.primary:hover { background: #173c2d; }
+.secondary { background: var(--pale); color: var(--forest); }
+.secondary:hover { background: #d1e1cf; }
+.outline { background: transparent; border-color: #b9c8b8; }
+.outline:hover { background: #eef2e9; }
+.btn:disabled { background: #e7eae4; color: #536257; }
+.btn .arrow { font-size: 1.25em; line-height: .8; }
+.menu-toggle { display: none; }
+.hero { display: grid; grid-template-columns: .98fr 1.02fr; align-items: center; gap: clamp(30px, 5vw, 80px); padding-block: clamp(44px, 5.5vw, 82px); }
+.eyebrow { font-size: 12px; font-weight: 740; letter-spacing: .115em; color: #4b6854; text-transform: uppercase; }
+h1 { color: var(--forest); font-size: clamp(42px, 5.1vw, 76px); letter-spacing: -.055em; line-height: 1.085; margin-block: 17px 20px; }
+.hero-copy > p:not(.eyebrow) { max-width: 42ch; color: #475c50; font-size: clamp(16px, 1.4vw, 19px); }
+.actions { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; }
+.hero .actions { margin-top: 29px; }
+/* The flat shapes and paper colors continue the graphic on the Figma hero. */
+.hero-art { position: relative; isolation: isolate; aspect-ratio: 1.65; overflow: hidden; border-radius: 24px; background: linear-gradient(90deg,#ccd9c3 0 45%,#e0e8d4 45%); }
+.sun { position: absolute; width: 44%; aspect-ratio: 1; right: -4%; top: -12%; border-radius: 50%; background: #f0dfc4; }
+.cloth { position: absolute; border-radius: 8% 8% 7% 7% / 8% 8% 5% 5%; border: 1px solid #223e3522; }
+.cloth.back { width: 53%; height: 58%; left: 23%; top: 29%; transform: rotate(6deg); background: #597069; box-shadow: 5px 10px 0 #344e45; }
+.cloth.middle { width: 55%; height: 60%; left: 18%; top: 24%; transform: rotate(-9deg); background: #e4dfcd; box-shadow: 2px 7px 0 #b7baa8, 5px 14px 16px #17302824; }
+.cloth.front { width: 54%; height: 66%; left: 20%; top: 12%; transform: rotate(-8deg); background: linear-gradient(110deg,#fffef5,#f2f0e4 70%,#e0e0d1); box-shadow: inset -4px -6px 0 #c6cbbb, 3px 7px 8px #354c3a22; }
+.cloth.front::before { content: ""; position: absolute; inset: 4% 4% 5%; border: 1px dashed #b3bdad; border-radius: inherit; }
+.collar { position: absolute; width: 40%; height: 24%; top: -1%; left: 30%; background: #38594c; clip-path: polygon(0 0,30% 5%,50% 32%,70% 5%,100% 0,98% 65%,67% 100%,51% 51%,34% 100%,2% 68%); }
+.placket { position: absolute; width: 7%; height: 27%; left: 47%; top: 11%; border: 1px solid #c4c7b9; border-top: 0; background: #ececde; }
+.placket::before, .placket::after { content: ""; position: absolute; left: 33%; width: 32%; aspect-ratio: 1; border-radius: 50%; background: #8a9585; }
+.placket::before { top: 38%; } .placket::after { top: 75%; }
+.chest-stripes { position: absolute; left: 0; right: 0; height: 13%; top: 56%; background: linear-gradient(to bottom,#335749 0 58%,transparent 58% 74%,#95ac91 74%); }
+.size-tag { position: absolute; z-index: 1; bottom: 11%; right: 8%; width: 26%; padding: 4% 3% 3%; background: #fffdf2; color: var(--forest); transform: rotate(7deg); border: 1px solid #a6b39b; border-radius: 4px; box-shadow: 2px 4px 0 #70866d33; }
+.size-tag::before { content: ""; position: absolute; width: 7%; aspect-ratio: 1; border: 1px solid #929e88; border-radius: 50%; left: 45%; top: 6%; background: #d3dcc7; }
+.size-tag small, .size-tag strong { display: block; }
+.size-tag small { font-weight: 650; font-size: clamp(10px,1vw,14px); }
+.size-tag strong { font-size: clamp(22px,2.5vw,38px); line-height: 1.1; letter-spacing: -.05em; margin-top: 3%; white-space: nowrap; }
+.size-tag strong span { font-size: .4em; margin-left: 2px; letter-spacing: 0; }
+.pickup-band { background: var(--pale); border-block: 1px solid var(--line); }
+.facts { display: grid; grid-template-columns: 1fr 1fr .82fr; padding-block: 20px; }
+.facts > div { padding: 0 28px; border-left: 1px solid #bdcebd; }
+.facts > div:first-child { padding-left: 0; border: 0; }
+.facts dt { font-size: 12px; color: #4d6454; font-weight: 630; margin-bottom: 4px; }
+.facts dd { font-size: clamp(14px,1.35vw,18px); font-weight: 700; }
+.inventory { padding-block: clamp(42px,5vw,70px); background: var(--white); scroll-margin-top: 16px; }
+.section-title { display: flex; align-items: flex-end; justify-content: space-between; column-gap: 14px; row-gap: 10px; flex-wrap: wrap; }
+h2 { font-size: clamp(28px,3.25vw,46px); letter-spacing: -.048em; line-height: 1.16; color: var(--forest); }
+.section-title .eyebrow { margin-bottom: 9px; }
+.inventory-tools { margin-block: 24px 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.switch { display: inline-flex; background: #eaf0e6; padding: 4px; border-radius: 11px; }
+.switch button { background: transparent; border: 0; border-radius: 8px; padding: 10px 19px; min-height: 44px; font-size: 15px; font-weight: 680; }
+.switch button[aria-pressed="true"] { color: white; background: var(--forest); }
+.size-filter { display: flex; gap: 9px; align-items: center; font-weight: 600; font-size: 14px; }
+select, .text-input { min-height: 44px; border: 1px solid #afbfaf; border-radius: 8px; background: var(--white); color: var(--ink); padding: 8px 12px; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 18px; }
+.card { background: white; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+.mini-art { display: grid; place-items: center; background: #e4e9d9; position: relative; overflow: hidden; height: clamp(100px, 11vw, 156px); }
+.mini-art.shirt { background: #eee7d8; } .mini-art.pants { background: #dde8e7; }
+.mini-art > i { position: relative; display: block; width: 116px; height: 91px; filter: drop-shadow(2px 4px 1px #4354432a); transform: rotate(-7deg); }
+.mini-art > i::before { content: ""; position: absolute; inset: 0; clip-path: polygon(29% 6%,39% 3%,44% 10%,55% 10%,61% 3%,71% 6%,95% 29%,80% 48%,72% 42%,73% 95%,27% 95%,28% 42%,20% 48%,5% 29%); background: linear-gradient(to bottom,#42644f 0 10%,#fafbf1 10% 46%,#42644f 46% 53%,#a3baa1 53% 57%,#f8f9ee 57%); }
+.mini-art.shirt > i::before { background: linear-gradient(92deg,#eeeadd 0%,#fffdf3 49%,#dad8ca 49.5% 50.5%,#faf7ee 51%); }
+.mini-art.shirt > i::after { content: ""; position: absolute; inset: 3% 36% 76%; clip-path: polygon(0 0,50% 40%,100% 0,88% 100%,50% 60%,12% 100%); background: #c8c7b8; }
+.mini-art.pants > i::before { inset: 0 16%; clip-path: polygon(15% 5%,85% 5%,96% 96%,57% 96%,50% 49%,43% 96%,4% 96%); background: linear-gradient(95deg,#263e45 0 18%,#c2d3c8 18% 21%,#354c55 21% 78%,#bacfc3 78% 81%,#2c454e 81%); }
+.card-main { padding: 18px; display: grid; gap: 10px; flex: 1; }
+.card h3 { font-size: 20px; letter-spacing: -.034em; }
+.card-meta { display: flex; flex-wrap: wrap; gap: 7px 12px; font-size: 14px; color: var(--muted); }
+.card-count { font-weight: 690; color: var(--forest); }
+.card .btn { width: 100%; margin-top: 4px; }
+.empty { padding: 26px; background: var(--paper); border-radius: 12px; }
+.guide { padding-block: clamp(36px, 4.8vw, 66px); }
+.guide h2 { font-size: clamp(26px,2.6vw,38px); }
+.guide-grid { margin-top: 22px; display: grid; grid-template-columns: repeat(3,1fr); gap: 30px; }
+.guide-grid article { border-top: 2px solid #afc3af; padding-top: 13px; }
+.guide-grid h3 { font-size: 18px; margin-bottom: 5px; }
+.guide-grid p { font-size: 15px; color: var(--muted); }
+footer { background: #1c3d30; color: #f2f5e9; }
+.foot { min-height: 82px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; padding-block: 18px; }
+.foot .brand { color: inherit; font-size: 24px; }
+.simple-link { background: transparent; border: 0; padding: 12px 0; color: inherit; }
+dialog { width: min(420px,calc(100% - 24px)); max-height: calc(100dvh - 30px); border: 1px solid var(--line); border-radius: 19px; padding: 24px; color: var(--ink); background: var(--white); box-shadow: 0 24px 60px #18362630; overflow-y: auto; overscroll-behavior: contain; }
+dialog::backdrop { background: #152b21a6; }
+.dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.dialog-head h2 { font-size: 26px; padding-top: 5px; }
+.close { width: 44px; height: 44px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 50%; background: transparent; font-size: 22px; }
+.dialog-view > * + *, .dialog-view form > * + * { margin-top: 12px; }
+.dialog-view .btn { width: 100%; }
+.dialog-meta { background: #edf2e8; padding: 13px 16px; border-radius: 9px; color: #3d5748; font-size: 14px; }
+.dialog-meta strong { display: block; color: var(--ink); }
+.dialog-label { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
+.code-block { border: 1px dashed #8ca38d; border-radius: 10px; padding: 14px; background: #eef3e9; text-align: center; }
+.code-block small, .code-block output { display: block; }
+.code-block output { font: 700 29px/1.3 ui-monospace,Consolas,monospace; letter-spacing: .08em; }
+.quiet { font-size: 14px; color: var(--muted); }
+.wallet-list { display: grid; gap: 8px; }
+.wallet-item { text-align: left; width: 100%; padding: 12px; background: #edf2e8; border: 1px solid var(--line); border-radius: 9px; }
+.wallet-item strong, .wallet-item small { display: block; }
+.wallet-item small { margin-top: 4px; }
+.status { color: #7a3c1f; font-weight: 620; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media(max-width:780px) {
+  .wrap { width: min(100% - 40px, 680px); }
+  .top-inner { min-height: 64px; gap: 14px; }
+  .brand { font-size: 25px; }
+  .menu-toggle { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; width: 44px; height: 44px; background: var(--pale); border: 0; border-radius: 10px; }
+  .menu-toggle i { width: 17px; height: 12px; border-block: 2px solid; position: relative; }
+  .menu-toggle i::after { content: ""; position: absolute; top: 3px; inset-inline: 0; border-top: 2px solid; }
+  .top nav { display: none; position: absolute; z-index: 3; top: calc(100% - 2px); right: 0; width: min(265px,100%); padding: 12px; background: var(--white); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 25px #213e331a; }
+  .top nav.open { display: grid; gap: 3px; }
+  .top nav a { padding: 13px 9px; }
+  .hero { grid-template-columns: 1fr; gap: 22px; padding-block: 35px 26px; }
+  .hero-copy > p:not(.eyebrow) { max-width: 48ch; }
+  h1 { font-size: clamp(41px,8.4vw,61px); margin-block: 13px 12px; }
+  .hero .actions { margin-top: 20px; }
+  .hero-art { width: 100%; max-height: 305px; aspect-ratio: 1.88; }
+  .size-tag { width: 28%; max-width: 124px; }
+  .facts { grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 14px; }
+  .facts > div { padding-inline: 12px 0; } .facts > div:last-child { grid-column: 1/-1; padding: 7px 0 0; border-left: 0; border-top: 1px solid #bdcebd; display: flex; align-items: baseline; gap: 6px; }
+  .facts > div:last-child dt, .facts > div:last-child dd { font-size: 13px; margin: 0; }
+  .grid { grid-template-columns: 1fr; gap: 10px; }
+  .card { display: grid; grid-template-columns: minmax(84px,24%) 1fr; border-radius: 13px; }
+  .mini-art { height: 100%; min-height: 126px; }
+  .mini-art > i { width: 88%; max-width: 118px; height: auto; aspect-ratio: 116/91; }
+  .card-main { padding: 13px; gap: 5px; }
+  .card h3 { font-size: 18px; }
+  .inventory-tools { gap: 10px; margin-block: 18px 14px; }
+  .guide-grid { grid-template-columns: 1fr; gap: 14px; }
+}
+@media(max-width:470px) {
+  .hero .actions { display: grid; gap: 8px; }
+  .hero-art { border-radius: 14px; }
+  .inventory-tools { align-items: stretch; flex-direction: column; }
+  .switch button { flex: 1; padding-inline: 7px; }
+  .size-filter { justify-content: space-between; }
+  .card-main { padding: 12px 10px; }
+}
+@media(prefers-reduced-motion:no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#dot-trao">Đến danh sách đồng phục</a>
+<header class="top" id="dau-trang"><div class="wrap top-inner">
+  <a href="#dau-trang" class="brand" aria-label="ReWear, đầu trang"><span class="brand-symbol" aria-hidden="true"></span>ReWear.</a>
+  <button class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Mở menu"><i aria-hidden="true"></i></button>
+  <nav id="main-nav" aria-label="Chính"><a href="#dot-trao">Đợt trao đồ</a><a href="#huong-dan">Cách nhận đồ</a><button class="btn outline" id="open-wallet">Phiếu của tôi</button></nav>
+</div></header>
+<main>
+  <section class="wrap hero" aria-labelledby="headline">
+    <div class="hero-copy"><p class="eyebrow">Đồng phục truyền khóa</p>
+      <h1 id="headline">Cũ với bạn,<br>mới với ai đó.</h1>
+      <p>Tặng lại bộ đồng phục con đã mặc chật, hoặc tìm một chiếc vừa cỡ để ghé thử tại trường.</p>
+      <div class="actions"><button class="btn primary" id="hero-take">Tìm đồng phục <span class="arrow" aria-hidden="true">→</span></button><button class="btn secondary" id="hero-give">Tặng đồng phục</button></div>
+    </div>
+    <figure class="hero-art" aria-label="Minh họa áo thể dục cổ xanh gấp gọn, có nhãn cỡ 140 cm">
+      <div class="sun"></div><div class="cloth back"></div><div class="cloth middle"></div>
+      <div class="cloth front"><i class="collar"></i><i class="placket"></i><i class="chest-stripes"></i></div>
+      <div class="size-tag" aria-hidden="true"><small>Áo thể dục</small><strong>140 <span>cm</span></strong></div>
+    </figure>
+  </section>
+  <div class="pickup-band"><dl class="wrap facts">
+    <div><dt>Điểm nhận minh họa</dt><dd>Sân trường · Bàn 02</dd></div>
+    <div><dt>Khung giờ</dt><dd>Thứ Bảy · 08:00–10:00</dd></div>
+    <div><dt>Đã trao tại bàn</dt><dd id="handed-total">0 món</dd></div>
+  </dl></div>
+  <section class="inventory" id="dot-trao" aria-labelledby="inventory-title"><div class="wrap">
+    <div class="section-title"><div><p class="eyebrow">Đợt trao đồ minh họa</p><h2 id="inventory-title" tabindex="-1">Đồng phục tại điểm nhận</h2></div></div>
+    <div class="inventory-tools"><div class="switch" role="group" aria-label="Chọn danh sách">
+      <button id="mode-take" aria-pressed="true">Có thể nhận</button><button id="mode-give" aria-pressed="false">Trường đang cần</button></div>
+      <label class="size-filter" for="size-filter">Cỡ theo chiều cao <select id="size-filter"><option value="">Tất cả</option><option value="130">130 cm</option><option value="140">140 cm</option><option value="150">150 cm</option></select></label>
+    </div>
+    <div id="card-list" class="grid"></div><p id="empty" class="empty" hidden>Chưa có đồng phục ở cỡ này. Bạn có thể chọn cỡ khác hoặc xem tất cả.</p>
+    <p id="list-status" class="visually-hidden" role="status"></p>
+  </div></section>
+  <section class="guide" id="huong-dan" aria-labelledby="guide-title"><div class="wrap">
+    <h2 id="guide-title">Khi ghé bàn nhận</h2><div class="guide-grid">
+      <article><h3>Giữ chiếc vừa cỡ</h3><p>Chọn cỡ theo chiều cao. Chụp lại phiếu có mã, giờ nhận và vị trí bàn.</p></article>
+      <article><h3>Thử trước khi nhận</h3><p>Đưa mã cho tình nguyện viên. Nếu đồ chưa vừa, bạn có thể trả lại chỗ để gia đình khác đến thử.</p></article>
+      <article><h3>Mang đồ đến tặng</h3><p>Xem cỡ trường đang cần và hẹn số lượng sẽ mang. Đồ sạch, còn dùng tốt được kiểm đếm trước khi mở cho người khác giữ.</p></article>
+    </div>
+  </div></section>
+</main>
+<footer><div class="wrap foot"><a href="#dau-trang" class="brand">ReWear.</a><button id="open-desk" class="simple-link">Bàn tình nguyện viên <span aria-hidden="true">→</span></button></div></footer>
+<template id="card-template"><article class="card"><div class="mini-art" aria-hidden="true"><i></i></div><div class="card-main"><h3></h3><p class="card-meta"><span class="card-size"></span><span class="card-count"></span></p><button class="btn secondary"></button></div></article></template>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <div class="dialog-head"><h2 id="dialog-title" tabindex="-1"></h2><button class="close" id="close-dialog" aria-label="Đóng">×</button></div>
+  <section class="dialog-view" id="claim-view" hidden>
+    <p id="claim-item"></p><p class="dialog-meta"><strong>Sân trường · Bàn 02</strong>Thứ Bảy · 08:00–10:00</p>
+    <form id="claim-form"><label class="dialog-label" id="qty-label" hidden>Số chiếc hẹn tặng<select id="claim-qty"></select></label>
+      <p class="quiet" id="claim-note"></p><button class="btn primary" id="submit-claim"></button></form>
+  </section>
+  <section class="dialog-view" id="ticket-view" hidden>
+    <p id="ticket-item"></p><div class="code-block"><small>Mã phiếu</small><output id="ticket-code"></output></div>
+    <p class="dialog-meta"><strong>Sân trường · Bàn 02</strong>Thứ Bảy · 08:00–10:00</p>
+    <p id="ticket-note" class="quiet"></p><button id="back-wallet" class="btn secondary">Xem các phiếu của tôi</button><button id="cancel-ticket" class="btn outline">Hủy hẹn</button>
+  </section>
+  <section class="dialog-view" id="wallet-view" hidden><p class="quiet">Phiếu minh họa được lưu trong thẻ trình duyệt này.</p><div id="wallet-list" class="wallet-list"></div></section>
+  <section class="dialog-view" id="cancel-view" hidden><p id="cancel-detail"></p><button id="cancel-yes" class="btn primary">Xác nhận hủy hẹn</button><button id="cancel-no" class="btn outline">Giữ phiếu</button></section>
+  <section class="dialog-view" id="desk-view" hidden>
+    <p class="quiet">Bàn tiếp nhận minh họa. Dùng mã từ “Phiếu của tôi” trong cùng thẻ trình duyệt.</p>
+    <form id="desk-form"><label for="desk-code" class="dialog-label">Mã trên phiếu</label><input id="desk-code" class="text-input" type="text" placeholder="VD. N-ABC234" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      <button class="btn secondary">Tra phiếu</button></form>
+    <p class="status" id="desk-status" role="status"></p>
+    <div id="desk-detail" hidden><p class="dialog-meta" id="desk-item"></p></div><button id="desk-confirm" class="btn primary" hidden></button>
+  </section>
+</dialog>
+<script>
+'use strict';
+const items = [
+  {id:'pe140', name:'Áo thể dục', art:'sport', size:140, stock:1, need:0},
+  {id:'shirt150', name:'Áo sơ mi trắng', art:'shirt', size:150, stock:3, need:0},
+  {id:'pants150', name:'Quần thể dục', art:'pants', size:150, stock:2, need:0},
+  {id:'pe150', name:'Áo thể dục', art:'sport', size:150, stock:0, need:2},
+  {id:'shirt140', name:'Áo sơ mi trắng', art:'shirt', size:140, stock:0, need:3},
+  {id:'pants130', name:'Quần thể dục', art:'pants', size:130, stock:0, need:1}
+];
+const byId = (id) => document.getElementById(id);
+const itemById = (id) => items.find((item) => item.id === id);
+const storageKey = 'rewear.design-preview.tickets.v1';
+let tickets = [];
+try {
+  const saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]');
+  if (Array.isArray(saved)) tickets = saved.filter((entry) => entry && itemById(entry.item) &&
+    ['take','give'].includes(entry.mode) && ['open','done','cancelled'].includes(entry.status) &&
+    /^[NT]-[A-Z2-9]{6}$/.test(entry.code) && Number.isInteger(entry.qty) && entry.qty > 0 && entry.qty <= 3);
+} catch { /* Keep the preview usable when browser storage is unavailable. */ }
+let mode = 'take';
+let claimItem = null;
+let ticketCode = null;
+let deskCode = null;
+let opener = null;
+const dialog = byId('dialog');
+const views = Array.from(dialog.querySelectorAll('.dialog-view'));
+
+function balance(item) {
+  let stock = item.stock;
+  let need = item.need;
+  let checkedIn = 0;
+  for (const t of tickets) {
+    if (t.item !== item.id || t.status === 'cancelled') continue;
+    if (t.mode === 'take') stock -= t.qty;
+    else {
+      need -= t.qty;
+      if (t.status === 'done') { checkedIn += t.qty; stock += t.qty; }
+    }
+  }
+  return {stock, need, checkedIn};
+}
+function persist() {
+  try { sessionStorage.setItem(storageKey, JSON.stringify(tickets)); } catch { /* The current tab still holds the tickets in memory. */ }
+  renderCards();
+}
+function setMode(next, jump = false) {
+  if (jump || next !== mode) byId('size-filter').value = '';
+  mode = next;
+  renderCards();
+  if (jump) {
+    byId('inventory-title').focus({preventScroll:true});
+    byId('dot-trao').scrollIntoView({block:'start'});
+  }
+}
+function renderCards() {
+  const take = mode === 'take';
+  byId('mode-take').setAttribute('aria-pressed', String(take));
+  byId('mode-give').setAttribute('aria-pressed', String(!take));
+  const target = byId('card-list');
+  const size = Number(byId('size-filter').value);
+  target.replaceChildren();
+  for (const item of items) {
+    const current = balance(item);
+    const listed = take ? item.stock > 0 || current.checkedIn > 0 : item.need > 0;
+    if (!listed || (size && item.size !== size)) continue;
+    const count = take ? current.stock : current.need;
+    const card = byId('card-template').content.firstElementChild.cloneNode(true);
+    card.querySelector('.mini-art').classList.add(item.art);
+    card.querySelector('h3').textContent = item.name;
+    card.querySelector('.card-size').textContent = 'Cỡ ' + item.size + ' cm';
+    card.querySelector('.card-count').textContent = take ? 'Còn ' + count + ' chiếc' : (count ? 'Cần thêm ' + count + ' chiếc' : 'Đã hẹn đủ');
+    const button = card.querySelector('button');
+    const action = take ? 'Giữ chiếc này' : 'Tôi có món này';
+    button.textContent = count ? action : (take ? 'Đã hết cỡ này' : 'Đã đủ hẹn tặng');
+    button.setAttribute('aria-label', button.textContent + ' · ' + item.name + ' · ' + item.size + ' cm');
+    button.disabled = count < 1;
+    button.addEventListener('click', () => showClaim(item));
+    target.append(card);
+  }
+  byId('empty').hidden = target.childElementCount > 0;
+  byId('list-status').textContent = (take ? 'Có thể nhận. ' : 'Trường đang cần. ') + target.childElementCount + ' mẫu và cỡ phù hợp.';
+  const handed = tickets.filter((t) => t.mode === 'take' && t.status === 'done').reduce((sum,t) => sum+t.qty,0);
+  byId('handed-total').textContent = handed + ' món';
+}
+function showView(id, title) {
+  if (!dialog.open) opener = document.activeElement;
+  for (const view of views) view.hidden = view.id !== id;
+  byId('dialog-title').textContent = title;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  byId('dialog-title').focus({preventScroll:true});
+}
+function showClaim(item) {
+  claimItem = item;
+  const take = mode === 'take';
+  byId('claim-item').textContent = item.name + ' · Cỡ ' + item.size + ' cm';
+  byId('qty-label').hidden = take;
+  const qty = byId('claim-qty');
+  qty.replaceChildren();
+  if (!take) for (let n = 1; n <= balance(item).need; n++) qty.add(new Option(String(n),String(n)));
+  byId('claim-note').textContent = take ? 'Bạn có thể thử đồ tại bàn trước khi nhận. Nếu đổi ý, mở phiếu để hủy hẹn.' : 'Mang đồ đã giặt sạch, còn dùng tốt. Tình nguyện viên sẽ kiểm số lượng và cỡ khi bạn đến.';
+  byId('submit-claim').textContent = take ? 'Xác nhận giữ 1 chiếc' : 'Xác nhận hẹn tặng';
+  showView('claim-view', take ? 'Giữ đồng phục' : 'Hẹn mang đồ đến');
+}
+function newCode(kind) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code;
+  do {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    code = (kind === 'take' ? 'N-' : 'T-') + Array.from(bytes, b => alphabet[b % alphabet.length]).join('');
+  } while (tickets.some(t => t.code === code));
+  return code;
+}
+function describe(t) {
+  const item = itemById(t.item);
+  return item.name + ' · Cỡ ' + item.size + ' cm · ' + t.qty + ' chiếc';
+}
+function statusText(t) {
+  if (t.status === 'cancelled') return 'Đã hủy hẹn';
+  if (t.status === 'done') return t.mode === 'take' ? 'Đã trao' : 'Đã kiểm nhận';
+  return t.mode === 'take' ? 'Đang giữ' : 'Đã hẹn tặng';
+}
+function showTicket(t) {
+  ticketCode = t.code;
+  byId('ticket-item').textContent = describe(t);
+  byId('ticket-code').textContent = t.code;
+  byId('cancel-ticket').hidden = t.status !== 'open';
+  byId('ticket-note').textContent = t.status === 'open' ? 'Chụp màn hình phiếu này và đưa mã tại bàn khi bạn đến.' : statusText(t) + '.';
+  showView('ticket-view', statusText(t));
+}
+function showWallet() {
+  closeMenu();
+  const list = byId('wallet-list');
+  list.replaceChildren();
+  for (const ticket of tickets.slice().reverse()) {
+    const button = document.createElement('button');
+    button.className = 'wallet-item';
+    const name = document.createElement('strong');
+    name.textContent = describe(ticket);
+    const status = document.createElement('small');
+    status.textContent = statusText(ticket) + ' · ' + ticket.code;
+    button.append(name,status);
+    button.addEventListener('click',() => showTicket(ticket));
+    list.append(button);
+  }
+  if (!tickets.length) list.textContent = 'Bạn chưa giữ hoặc hẹn tặng món nào.';
+  showView('wallet-view','Phiếu của tôi');
+}
+byId('claim-form').addEventListener('submit',(event) => {
+  event.preventDefault();
+  if (byId('claim-view').hidden || !claimItem) return;
+  const count = mode === 'take' ? 1 : Number(byId('claim-qty').value);
+  const current = balance(claimItem);
+  if (!Number.isInteger(count) || count < 1 || count > (mode === 'take' ? current.stock : current.need)) return;
+  const ticket = {code:newCode(mode), item:claimItem.id, mode, qty:count, status:'open'};
+  tickets.push(ticket);
+  persist();
+  showTicket(ticket);
+});
+byId('cancel-ticket').addEventListener('click',() => {
+  const t = tickets.find(t => t.code === ticketCode);
+  if (!t || t.status !== 'open') return;
+  byId('cancel-detail').textContent = t.mode === 'take' ? 'Chiếc này sẽ mở lại cho người khác giữ.' : 'Số lượng bạn hẹn tặng sẽ trở lại danh sách trường đang cần.';
+  showView('cancel-view','Hủy phiếu này?');
+});
+byId('cancel-yes').addEventListener('click',() => {
+  const t = tickets.find(t => t.code === ticketCode);
+  if (!t || t.status !== 'open') return;
+  t.status = 'cancelled'; persist(); showTicket(t);
+});
+byId('cancel-no').addEventListener('click',() => showTicket(tickets.find(t => t.code === ticketCode)));
+byId('back-wallet').addEventListener('click',showWallet);
+byId('open-wallet').addEventListener('click',showWallet);
+byId('close-dialog').addEventListener('click',() => dialog.close());
+dialog.addEventListener('close',() => {
+  if (opener && opener.isConnected && opener.getClientRects().length && !opener.disabled) opener.focus();
+  else if (opener && opener.closest('#main-nav')) byId('menu-toggle').focus();
+  else byId('inventory-title').focus({preventScroll:true});
+});
+function clearLookup() {
+  deskCode = null;
+  byId('desk-detail').hidden = true; byId('desk-confirm').hidden = true; byId('desk-status').textContent = '';
+}
+byId('open-desk').addEventListener('click',() => {
+  clearLookup(); byId('desk-code').value = ''; showView('desk-view','Bàn tình nguyện viên'); byId('desk-code').focus();
+});
+byId('desk-code').addEventListener('input',clearLookup);
+byId('desk-form').addEventListener('submit',(event) => {
+  event.preventDefault();
+  clearLookup();
+  const code = byId('desk-code').value.toUpperCase().replace(/[\s-]/g,'');
+  const t = tickets.find(t => t.code.replace('-','') === code);
+  if (!t) { byId('desk-status').textContent = 'Chưa tìm thấy phiếu. Kiểm tra lại mã trên màn hình của người đến nhận hoặc tặng.'; return; }
+  deskCode = t.code;
+  byId('desk-detail').hidden = false; byId('desk-item').textContent = describe(t);
+  byId('desk-status').textContent = 'Trạng thái · ' + statusText(t);
+  byId('desk-confirm').hidden = t.status !== 'open';
+  byId('desk-confirm').textContent = t.mode === 'take' ? 'Xác nhận đã trao' : 'Xác nhận đã kiểm nhận';
+});
+byId('desk-confirm').addEventListener('click',() => {
+  const t = tickets.find(t => t.code === deskCode);
+  if (!t || t.status !== 'open') return;
+  t.status = 'done'; persist();
+  byId('desk-status').textContent = t.mode === 'take' ? 'Đã ghi nhận bàn giao.' : 'Đã nhập kho. Số đồ vừa kiểm nhận đã mở cho người khác giữ.';
+  byId('desk-confirm').hidden = true;
+});
+const nav = byId('main-nav');
+const menuButton = byId('menu-toggle');
+function closeMenu() { nav.classList.remove('open'); menuButton.setAttribute('aria-expanded','false'); menuButton.setAttribute('aria-label','Mở menu'); }
+menuButton.addEventListener('click',() => {
+  const open = nav.classList.toggle('open'); menuButton.setAttribute('aria-expanded',String(open)); menuButton.setAttribute('aria-label',open ? 'Đóng menu' : 'Mở menu');
+});
+nav.querySelectorAll('a').forEach(a => a.addEventListener('click',closeMenu));
+document.addEventListener('keydown',(event) => { if(event.key === 'Escape' && nav.classList.contains('open')) { closeMenu(); menuButton.focus(); } });
+byId('hero-take').addEventListener('click',() => setMode('take',true));
+byId('hero-give').addEventListener('click',() => setMode('give',true));
+byId('mode-take').addEventListener('click',() => setMode('take'));
+byId('mode-give').addEventListener('click',() => setMode('give'));
+byId('size-filter').addEventListener('change',renderCards);
+renderCards();
+</script>
+</body>
+</html>
