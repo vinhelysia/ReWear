@@ -13,6 +13,7 @@ from django.test import Client, TransactionTestCase
 from django.utils import timezone
 
 from . import closet
+from .flows import normalize_size
 from .models import Bag, ClosetItem, ClosetRequest, FollowUp, Shift
 
 
@@ -288,3 +289,24 @@ class PurgeClosetRowsTests(TransactionTestCase):
         self.assertEqual(Shift.objects.count(), 1)
         call_command("purge_closet_rows", before=cutoff.isoformat(), yes=True)  # idempotent
         self.assertEqual(Bag.objects.count(), 1)
+
+
+class SizeNormalizeTests(TransactionTestCase):
+    def test_cm_suffix_is_dropped_only_after_a_number(self):
+        for typed, expected in [("170", "170"), ("170cm", "170"), ("170 cm", "170"), (" 170  CM ", "170"), ("170cm.", "170"),
+                                ("m", "M"), ("xl", "XL"), ("40", "40"), ("cm", "CM")]:
+            self.assertEqual(normalize_size(typed), expected, typed)
+
+    def test_a_student_typing_cm_matches_a_donor_who_did_not(self):
+        now = timezone.now()
+        shift = Shift.objects.create(starts_at=now - timedelta(minutes=5), ends_at=now + timedelta(hours=4), location="A")
+        staff = get_user_model().objects.create_user(username="vol", is_staff=True, password="S0-long-test-pass")
+        desk = Client()
+        desk.force_login(staff)
+        response = Client().post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": "An", "kind": "shirt",
+                                                 "size": "170 cm", "shifts": [shift.pk]})
+        self.assertEqual(response.status_code, 302)
+        desk.post("/ban-tu-ao/nhan-tui/", {"bag": "", "kind": ["shirt"], "size": ["170"], "qty": ["1"]})
+        ticket = ClosetRequest.objects.get()
+        self.assertEqual((ticket.size, ticket.status), ("170", "held"))
+        self.assertEqual(list(ClosetItem.objects.values_list("size", flat=True)), ["170"])
