@@ -1,3 +1,4 @@
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -5,6 +6,8 @@ from threading import Barrier
 from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection, connections
 from django.test import Client, TransactionTestCase
 from django.utils import timezone
@@ -249,3 +252,39 @@ class ShiftLabelTests(TransactionTestCase):
         multi_day = Shift(starts_at=datetime(2026, 12, 9, 9, 0, tzinfo=utc), ends_at=datetime(2026, 12, 12, 11, 0, tzinfo=utc), location="B")
         self.assertEqual(str(same_day), "09/12 16:00–18:00 · A")
         self.assertEqual(str(multi_day), "09/12 16:00–12/12 18:00 · B")
+
+
+class PurgeClosetRowsTests(TransactionTestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(username="vol", is_staff=True, password="S0-long-test-pass")
+
+    def build(self, name):
+        shift = Shift.objects.create(starts_at=timezone.now() - timedelta(hours=2), ends_at=timezone.now() - timedelta(hours=1), location="A")
+        bag = Bag.objects.create(donor_name=name)
+        closet.receive_bag(bag, self.staff, [("shirt", "M", 1)])
+        request = closet.submit_request(uuid.uuid4(), name, "shirt", "M", [shift])
+        return shift, bag, request
+
+    def test_removes_old_rows_keeps_newer_ones_and_refuses_unsafe_cutoffs(self):
+        self.build("old")
+        time.sleep(0.05)
+        cutoff = timezone.now()
+        time.sleep(0.05)
+        keep_shift, keep_bag, keep_request = self.build("new")
+        Shift.objects.filter(pk=keep_shift.pk).update(ends_at=timezone.now() + timedelta(hours=1))
+
+        with self.assertRaises(CommandError):
+            call_command("purge_closet_rows", before=(timezone.now() + timedelta(hours=1)).isoformat(), yes=True)
+        with self.assertRaises(CommandError):
+            call_command("purge_closet_rows", before=cutoff.isoformat())
+        with self.assertRaises(CommandError):
+            call_command("purge_closet_rows", before="2026-12-09T11:00:00", yes=True)
+        self.assertEqual(Bag.objects.count(), 2)
+
+        call_command("purge_closet_rows", before=cutoff.isoformat(), yes=True)
+        self.assertEqual(list(Bag.objects.values_list("donor_name", flat=True)), ["new"])
+        self.assertEqual(ClosetRequest.objects.get().display_name, "new")
+        self.assertEqual(ClosetItem.objects.count(), 1)
+        self.assertEqual(Shift.objects.count(), 1)
+        call_command("purge_closet_rows", before=cutoff.isoformat(), yes=True)  # idempotent
+        self.assertEqual(Bag.objects.count(), 1)
