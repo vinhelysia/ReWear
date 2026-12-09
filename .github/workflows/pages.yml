@@ -18,11 +18,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Build the static homepage
+      - name: Point the previous Pages address to the full application
         run: |
-          install -D -m 0644 rewear-preview.html _site/index.html
-          install -D -m 0644 assets/rewear.css _site/assets/rewear.css
-          test -s _site/index.html
+          mkdir -p _site
+          cat > _site/index.html <<'HTML'
+          <!doctype html><html lang="vi"><meta charset="utf-8">
+          <meta http-equiv="refresh" content="0;url=https://rewear-pilot-qt7f.onrender.com/">
+          <title>ReWear</title><a href="https://rewear-pilot-qt7f.onrender.com/">Mở ReWear</a></html>
+          HTML
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

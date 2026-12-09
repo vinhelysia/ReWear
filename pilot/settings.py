@@ -14,6 +14,8 @@ ALLOWED_HOSTS = [os.environ["RENDER_EXTERNAL_HOSTNAME"]] if ON_RENDER else ["loc
 DATABASES = {"default": dj_database_url.config(default="sqlite:///" + str(BASE_DIR / "local.sqlite3"))}
 if ON_RENDER and DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
     raise ImproperlyConfigured("The pilot requires PostgreSQL on Render.")
+if ON_RENDER:
+    DATABASES["default"].setdefault("OPTIONS", {})["sslmode"] = "require"
 ROOT_URLCONF = "pilot.urls"
 WSGI_APPLICATION = "pilot.wsgi.application"
 INSTALLED_APPS = [

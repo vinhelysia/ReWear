@@ -4,12 +4,13 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
 from django.db.models import Count, F, Q
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import Intake, Reservation, Uniform
+from .frontend import page, ticket_data
 
 
 def inventory():
@@ -24,14 +25,12 @@ def inventory():
 def home(request):
     if "parent_id" not in request.session:
         request.session["parent_id"] = str(uuid.uuid4())
-    sizes = Uniform.objects.order_by("size").values_list("size", flat=True).distinct()
-    size = request.GET.get("size", "")
-    stock = inventory()
-    if size.isascii() and size.isdigit() and len(size) <= 3:
-        stock = stock.filter(size=int(size))
-    rows = [(item, uuid.uuid4()) for item in stock]
+    items = list(inventory().values("id", "name", "size", "style", "available"))
+    for item in items:
+        item["requestId"] = str(uuid.uuid4())
     wallet = Reservation.objects.filter(owner=request.session["parent_id"]).select_related("uniform").order_by("-created")
-    return render(request, "pilot/home.html", {"rows": rows, "sizes": sizes, "size": size, "wallet": wallet})
+    return page(request, "catalog", "Tủ đồng phục", items=items,
+                wallet=[ticket_data(booking) for booking in wallet])
 
 
 @require_POST
@@ -61,7 +60,7 @@ def reserve(request, pk):
 @require_GET
 def ticket(request, code):
     booking = get_object_or_404(Reservation.objects.select_related("uniform"), owner=request.session.get("parent_id"), code=code)
-    return render(request, "pilot/ticket.html", {"booking": booking})
+    return page(request, "ticket", "Phiếu nhận đồ", booking=ticket_data(booking))
 
 
 @require_POST
@@ -106,8 +105,8 @@ def desk(request):
                 status=status, handled_by=request.user, handled_at=timezone.now())
             messages.info(request, status.label if changed else "Phiếu đã được xử lý trước đó.")
             return redirect("desk")
-    return render(request, "pilot/desk.html", {
-        "booking": booking, "items": Uniform.objects.all(), "intake_id": uuid.uuid4(),
-        "holds": Reservation.objects.filter(status=Reservation.Status.HELD).select_related("uniform").order_by("created"),
-        "handed": Reservation.objects.filter(status=Reservation.Status.COLLECTED).count(),
-    })
+    holds = Reservation.objects.filter(status=Reservation.Status.HELD).select_related("uniform").order_by("created")
+    return page(request, "desk", "Bàn giao nhận", booking=ticket_data(booking) if booking else None,
+                items=list(Uniform.objects.values("id", "name", "size")), intakeId=str(uuid.uuid4()),
+                holds=[ticket_data(hold) for hold in holds],
+                handed=Reservation.objects.filter(status=Reservation.Status.COLLECTED).count())

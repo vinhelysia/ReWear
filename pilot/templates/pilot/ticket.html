@@ -1,6 +1,0 @@
-{% extends "pilot/base.html" %}{% block title %}Phiếu nhận đồ{% endblock %}
-{% block content %}<h1>Phiếu nhận đồ</h1><section class="panel"><h2>{{ booking.uniform }}</h2><p>{{ booking.get_status_display }} · 1 chiếc</p>
-<div class="code-block"><small>Mã nhận tại bàn</small><output>{{ booking.code }}</output></div>
-{% if booking.status == "held" %}<p>Chụp lại mã này. Khi đến điểm nhận, đưa mã cho tình nguyện viên để nhận đồ.</p>
-<form action="{% url 'cancel' booking.code %}" method="post">{% csrf_token %}<button class="btn outline">Hủy giữ chỗ</button></form>{% endif %}
-<a class="btn secondary" href="{% url 'home' %}">Về danh sách đồng phục</a></section>{% endblock %}

@@ -7,3 +7,6 @@ __pycache__/
 *.pyc
 .env
 .env.*
+/node_modules/
+/assets/ui/
+/test-results/

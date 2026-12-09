@@ -34,14 +34,15 @@ class PickupTests(TransactionTestCase):
         self.assertEqual(other.post(reverse("cancel", args=[booking.code])).status_code, 404)
         self.assertRedirects(other.post("/ban-nhan/", {"action": "collect", "code": booking.code}),
                              "/admin/login/?next=/ban-nhan/", fetch_redirect_response=False)
-        self.assertContains(self.desk.post("/ban-nhan/", {"action": "lookup", "code": booking.code}), "Xác nhận đã trao")
+        lookup = self.desk.post("/ban-nhan/", {"action": "lookup", "code": booking.code})
+        self.assertEqual(lookup.context["state"]["booking"]["status"], "held")
         for _ in range(2):
             self.desk.post("/ban-nhan/", {"action": "collect", "code": booking.code})
         self.client.post(reverse("cancel", args=[booking.code]))
         booking.refresh_from_db()
         self.assertEqual(booking.status, "collected")
         self.assertEqual(booking.handled_by, self.staff)
-        self.assertContains(self.desk.get("/ban-nhan/"), "Đã trao 1 chiếc")
+        self.assertEqual(self.desk.get("/ban-nhan/").context["state"]["handed"], 1)
 
     def test_stock_intake_and_release(self):
         data = {"action": "intake", "item": self.item.pk, "qty": "2", "request_id": uuid.uuid4()}
@@ -53,7 +54,8 @@ class PickupTests(TransactionTestCase):
         booking = Reservation.objects.get()
         for _ in range(2):
             self.client.post(reverse("cancel", args=[booking.code]))
-        self.assertContains(self.client.get("/"), "Còn 3 chiếc")
+        items = self.client.get("/").context["state"]["items"]
+        self.assertEqual(next(item for item in items if item["id"] == self.item.pk)["available"], 3)
         self.desk.post("/ban-nhan/", {"action": "collect", "code": booking.code})
         booking.refresh_from_db()
         self.assertEqual(booking.status, "released")
