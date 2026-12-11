@@ -23,9 +23,11 @@ class BoardFlowTests(TransactionTestCase):
     def setUp(self):
         self.donor, self.receiver, self.org = Client(), Client(), Client()
         for client, name, role in ((self.donor, "mai", "donor"), (self.receiver, "lan", "receiver")):
-            response = client.post("/dang-ky/", {"username": name, "full_name": name.title(), "role": role,
+            response = client.post("/dang-ky/", {"username": name, "full_name": name.title(),
                                                  "password1": "S0-long-test-pass", "password2": "S0-long-test-pass"})
             self.assertEqual(response.status_code, 302, response.content[:300])
+            self.assertEqual(response.url, "/hoat-dong/")
+            client.post("/hoat-dong/", {"activity": role})
         self.staff = User.objects.create_user(username="vol", is_staff=True, password="S0-long-test-pass")
         self.assertTrue(self.org.login(username="vol", password="S0-long-test-pass"))
 
@@ -101,8 +103,9 @@ class BoardFlowTests(TransactionTestCase):
         self.assertEqual(Match.objects.filter(status="declined").count(), 1)
         self.assertEqual(Match.objects.filter(status="proposed").count(), 0)  # declined pair is not re-proposed
         other = Client()
-        other.post("/dang-ky/", {"username": "ha", "full_name": "Hà", "role": "receiver",
+        other.post("/dang-ky/", {"username": "ha", "full_name": "Hà",
                                  "password1": "S0-long-test-pass", "password2": "S0-long-test-pass"})
+        other.post("/hoat-dong/", {"activity": "receiver"})
         other.post("/nhu-cau/gui/", {"request_id": uuid.uuid4(), "category": "shirt", "size": "140", "quantity": 1})
         second = Match.objects.get(status="proposed")
         self.assertEqual(second.need.receiver.username, "ha")
@@ -155,10 +158,26 @@ class BoardFlowTests(TransactionTestCase):
         self.assertFalse(Profile.objects.filter(user=self.staff).exists())
 
     def test_staff_cannot_register_themselves_in(self):
-        response = Client().post("/dang-ky/", {"username": "x", "full_name": "X", "role": "organization",
+        member = Client()
+        response = member.post("/dang-ky/", {"username": "x", "full_name": "X", "role": "organization",
                                                "password1": "S0-long-test-pass", "password2": "S0-long-test-pass"})
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(User.objects.filter(username="x").exists())
+        self.assertRedirects(response, "/hoat-dong/")
+        self.assertFalse(User.objects.get(username="x").is_staff)
+        self.assertEqual(member.post("/hoat-dong/", {"activity": "organization"}).status_code, 404)
+        self.assertRedirects(member.get("/to-chuc/"), "/hoat-dong/")
+
+    def test_member_changes_activity_with_same_history_and_cannot_match_own_stock(self):
+        donation = self.verified_donation(1)
+        self.donor.post("/hoat-dong/", {"activity": "receiver"})
+        self.donor.post("/nhu-cau/gui/", {"request_id": uuid.uuid4(), "category": "shirt", "size": "140", "quantity": 1})
+        self.assertEqual(Need.objects.get().receiver_id, donation.donor_id)
+        self.assertFalse(Match.objects.exists())
+        self.donor.post("/hoat-dong/", {"activity": "donor"})
+        self.assertEqual(self.donor.get("/quyen-gop/").context["state"]["donations"][0]["id"], donation.id)
+        self.donor.logout()
+        result = self.donor.post("/dang-nhap/", {"username": "mai", "password": "S0-long-test-pass"})
+        self.assertRedirects(result, "/hoat-dong/")
+        self.assertRedirects(self.donor.get("/quyen-gop/"), "/hoat-dong/")
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
     def test_two_needs_cannot_oversell_one_donation(self):

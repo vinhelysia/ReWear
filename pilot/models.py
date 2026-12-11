@@ -71,7 +71,7 @@ class Profile(models.Model):
         RECEIVER = "receiver", "Người nhận"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    role = models.CharField(max_length=8, choices=Role)
+    role = models.CharField(max_length=8, choices=Role, blank=True, default="")
     full_name = models.CharField(max_length=80)
 
 
@@ -265,6 +265,10 @@ class ClosetRequest(models.Model):
     shift = models.ForeignKey(Shift, null=True, on_delete=models.SET_NULL, related_name="holds")
     code = models.CharField(max_length=10, null=True, unique=True)
     hold_expires_at = models.DateTimeField(null=True)
+    email = models.EmailField(blank=True)
+    hold_notified = models.BooleanField(default=False)
+    reminder_sent = models.BooleanField(default=False)
+    fits = models.BooleanField(null=True)
     swaps = models.PositiveSmallIntegerField(default=0)
     collected_at = models.DateTimeField(null=True)
     handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")

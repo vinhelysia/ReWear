@@ -9,7 +9,6 @@ from .models import Donation, Need, Profile
 
 class RegisterForm(UserCreationForm):
     full_name = forms.CharField(max_length=80)
-    role = forms.ChoiceField(choices=Profile.Role.choices)
 
     class Meta(UserCreationForm.Meta):
         model = get_user_model()
@@ -17,7 +16,7 @@ class RegisterForm(UserCreationForm):
 
     def save(self, commit=True):
         user = super().save(commit=commit)
-        Profile.objects.create(user=user, role=self.cleaned_data["role"], full_name=self.cleaned_data["full_name"])
+        Profile.objects.create(user=user, full_name=self.cleaned_data["full_name"])
         return user
 
 

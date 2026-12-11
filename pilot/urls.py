@@ -11,6 +11,7 @@ urlpatterns = [
     path("ban-nhan/", views.desk, name="desk"),
     path("dang-nhap/", flow.sign_in, name="login"),
     path("dang-ky/", flow.register, name="register"),
+    path("hoat-dong/", flow.activities, name="activities"),
     path("dang-xuat/", flow.sign_out, name="logout"),
     path("thong-bao/", flow.notifications, name="notifications"),
     path("thong-bao/da-doc/", flow.read_notifications, name="notifications_read"),

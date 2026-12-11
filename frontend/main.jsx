@@ -24,7 +24,8 @@ function Header() {
       <NavLink href="/tu-ao/">Tủ áo phỏng vấn</NavLink>
       <NavLink href="/#phieu">Đồng phục</NavLink>
       {viewer ? <>
-        <NavLink href={home}>{homeLabel}</NavLink>
+        {role && <NavLink href={home}>{homeLabel}</NavLink>}
+        {role !== "organization" && <NavLink href="/hoat-dong/">Chọn hoạt động</NavLink>}
         <NavLink href="/thong-bao/"><Icon name="bell" size={18}/>Thông báo{viewer.unread ? <span className="badge" aria-label={viewer.unread + " chưa đọc"}>{viewer.unread}</span> : null}</NavLink>
       </> : <><NavLink href="/dang-nhap/">Đăng nhập</NavLink><NavLink href="/dang-ky/" className="pill">Đăng ký</NavLink></>}
       <NavLink href="/ban-nhan/" className="pill">Bàn đồng phục</NavLink>
@@ -58,7 +59,7 @@ function Catalog() {
     </section>
     <section className="promo"><div><h2>Sắp đi phỏng vấn?</h2>
       <p>Xem cỡ áo sơ mi nào đang có người chờ và đăng ký một chiếc vừa người.</p></div>
-      <a className="cta" href="/tu-ao/can/"><Icon name="shirt"/>Tôi cần áo</a></section>
+      <a className="cta" href="/tu-ao/"><Icon name="shirt"/>Xem tủ áo phỏng vấn</a></section>
     <fieldset className="filters"><legend>Cỡ theo chiều cao</legend>
       {[0, ...sizes].map(value => <button key={value} type="button" aria-pressed={size === value}
         onClick={() => choose(value)}>{value ? value + " cm" : "Tất cả"}</button>)}
@@ -113,7 +114,7 @@ function Desk() {
 }
 
 function SignIn() {
-  return <><Title lead="Dùng tài khoản người quyên góp, người nhận hoặc tổ chức.">Đăng nhập</Title>
+  return <><Title>Đăng nhập</Title>
     <section className="panel narrow"><Form><input type="hidden" name="next" value={state.next}/>
       <label>Tên đăng nhập<input name="username" required autoComplete="username"/></label>
       <label>Mật khẩu<input name="password" type="password" required autoComplete="current-password"/></label>
@@ -122,16 +123,23 @@ function SignIn() {
 }
 
 function Register() {
-  return <><Title lead="Chọn vai trò của bạn. Tài khoản tổ chức do quản trị viên tạo.">Đăng ký</Title>
+  return <><Title>Đăng ký</Title>
     <section className="panel narrow"><Form>
       <label>Họ và tên<input name="full_name" required maxLength="80" autoComplete="name"/></label>
-      <label>Bạn muốn<select name="role" required>
-        <option value="donor">Quyên góp quần áo</option><option value="receiver">Nhận quần áo</option></select></label>
       <label>Tên đăng nhập<input name="username" required autoComplete="username"/></label>
       <label>Mật khẩu<input name="password1" type="password" required autoComplete="new-password"/></label>
       <label>Nhập lại mật khẩu<input name="password2" type="password" required autoComplete="new-password"/></label>
       <button>Tạo tài khoản</button></Form>
       <p className="hint">Đã có tài khoản? <a href="/dang-nhap/">Đăng nhập</a></p></section></>;
+}
+
+function Activities() {
+  return <><Title lead="Bạn có thể đổi hoạt động bất cứ lúc nào trong menu.">Bạn muốn làm gì?</Title>
+    <section className="panel narrow"><Form action="/hoat-dong/">
+      <input type="hidden" name="next" value={state.next}/>
+      <button name="activity" value="donor">Quyên góp quần áo</button>
+      <button name="activity" value="receiver" className="muted">Đăng nhu cầu nhận đồ</button>
+    </Form></section></>;
 }
 
 function Donations() {
@@ -228,7 +236,7 @@ function Organization() {
 function App() {
   return <><a className="skip" href="#main">Bỏ qua đến nội dung</a><Header/><main id="main">
     {state.messages.map((message, index) => <p key={index} className="notice" role="status">{message}</p>)}
-    {{ desk: <Desk/>, ticket: <Ticket/>, login: <SignIn/>, register: <Register/>, donations: <Donations/>, needs: <Needs/>,
+    {{ desk: <Desk/>, ticket: <Ticket/>, login: <SignIn/>, register: <Register/>, activities: <Activities/>, donations: <Donations/>, needs: <Needs/>,
       notifications: <Notifications/>, organization: <Organization/>, closet: <Closet/>, closet_need: <ClosetNeed/>,
       closet_ticket: <ClosetTicket/>, closet_give: <ClosetGive/>, closet_bag: <ClosetBag/>, closet_desk: <ClosetDesk/> }[state.screen] || <Catalog/>}
   </main><Footer/></>;

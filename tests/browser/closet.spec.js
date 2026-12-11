@@ -12,6 +12,7 @@ async function ask(page, name, size = "M") {
 }
 
 test("the three-minute interview-closet demo: need board, bag QR, counting, swap, pickup, follow-up", async ({ browser }) => {
+  test.setTimeout(60000);
   const [desk, student, donor, room] = [await make(browser), await make(browser), await make(browser), await make(browser)];
 
   // Volunteer opens a pickup shift.
@@ -73,12 +74,14 @@ test("the three-minute interview-closet demo: need board, bag QR, counting, swap
   await expect(desk.getByRole("status")).toContainText("Đã trao áo");
   await desk.goto("/ban-tu-ao/?code=" + code);
   await expect(desk.getByRole("status")).toContainText("Không tìm thấy mã hoặc mã đã dùng");
-  await expect(room.getByText("1 trong 5 bạn đã nhận được áo đúng cỡ")).toBeVisible({ timeout: 15000 });
+  await expect(room.getByText("Chưa có phản hồi về độ vừa.")).toBeVisible({ timeout: 15000 });
   await expect(room.getByText("Giám khảo")).toHaveCount(0);
 
   // Optional follow-up, then the donor's QR page shows counts only.
   await student.reload();
   await expect(student.getByText("Bạn đã nhận áo")).toBeVisible();
+  await student.getByRole("button", { name: "Áo vừa", exact: true }).click();
+  await expect(room.getByText("1 trong 1 bạn phản hồi rằng áo vừa.")).toBeVisible({ timeout: 15000 });
   await student.getByRole("button", { name: "Đã mặc đi phỏng vấn" }).click();
   await expect(student.getByRole("status")).toContainText("Cảm ơn bạn");
   await donor.goto(bagUrl);

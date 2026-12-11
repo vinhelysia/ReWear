@@ -92,6 +92,8 @@ def run_matching():
         for need in needs:
             if free <= 0:
                 break
+            if donation.donor_id == need.receiver_id:
+                continue
             if (donation.category, normalize_size(donation.size)) != (need.category, normalize_size(need.size)):
                 continue
             if Match.objects.filter(donation=donation, need=need, status__in=REFUSED).exists():
