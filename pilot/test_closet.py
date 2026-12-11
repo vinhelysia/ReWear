@@ -98,6 +98,22 @@ class ClosetTests(TransactionTestCase):
             self.assertEqual(len(mail.outbox), 2)
             self.assertTrue(all(message.to == ["student@example.org"] for message in mail.outbox))
 
+    def test_email_is_erased_once_the_ticket_is_finished(self):
+        with self.settings(CLOSET_EMAIL_ENABLED=True, DEFAULT_FROM_EMAIL="club@example.org"):
+            def ask_with_email(name, email):
+                Client().post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": name, "kind": "shirt",
+                              "size": "M", "shifts": [self.shift.pk], "email": email})
+                return ClosetRequest.objects.get(display_name=name)
+            self.receive([("shirt", "M", 1)])
+            received, cancelled = ask_with_email("An", "an@example.org"), ask_with_email("Bình", "binh@example.org")
+            self.assertEqual(received.email, "an@example.org")
+            self.assertEqual(cancelled.email, "binh@example.org")
+            self.assertTrue(closet.collect(received.code, self.staff))
+            self.assertTrue(closet.cancel(cancelled.pk))
+            received.refresh_from_db()
+            cancelled.refresh_from_db()
+            self.assertEqual((received.email, cancelled.email), ("", ""))
+
     def test_code_works_once_and_unknown_code_is_harmless(self):
         self.receive([("shirt", "M", 1)])
         student = self.ask("An")

@@ -56,7 +56,8 @@ def _unhold(request, item, status=Req.WAITING):
     if item:
         ClosetItem.objects.filter(pk=item.pk, status=Item.HELD).update(status=Item.AVAILABLE)
     ClosetRequest.objects.filter(pk=request.pk).update(
-        status=status, item=None, code=None, shift=None, hold_expires_at=None)
+        status=status, item=None, code=None, shift=None, hold_expires_at=None,
+        **({"email": ""} if status == Req.CANCELLED else {}))
 
 
 def _over(request, now):
@@ -156,7 +157,7 @@ def collect(code, staff):
         return "early"
     ClosetItem.objects.filter(pk=item.pk).update(status=Item.GIVEN)
     return ClosetRequest.objects.filter(pk=request.pk, status=Req.HELD).update(
-        status=Req.RECEIVED, collected_at=timezone.now(), handled_by=staff, code=None, hold_expires_at=None) == 1
+        status=Req.RECEIVED, collected_at=timezone.now(), handled_by=staff, code=None, hold_expires_at=None, email="") == 1
 
 
 @transaction.atomic
