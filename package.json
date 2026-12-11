@@ -1,9 +1,12 @@
 {
   "name": "rewear",
   "private": true,
+  "workspaces": ["apps/web"],
   "type": "module",
   "scripts": {
     "dev": "vite build --watch",
+    "dev:demo": "npm run dev:demo -w @rewear/web",
+    "build:web": "npm run build -w @rewear/web",
     "build": "vite build"
   },
   "dependencies": {

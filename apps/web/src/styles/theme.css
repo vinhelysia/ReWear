@@ -1,0 +1,46 @@
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #234B3B;
+  --color-primary-foreground: #FFFFFF;
+  --color-forest-deep: #18382A;
+  --color-sage: #64866C;
+  --color-secondary: #DCE9DC;
+  --color-background: #F7F6EF;
+  --color-card: #FFFFFF;
+  --color-foreground: #252B27;
+  --color-muted-foreground: #626C65;
+  --color-border: #E2E7E1;
+  --color-success: #15803D;
+  --color-warning: #B45309;
+  --color-destructive: #B91C1C;
+  --color-ring: #234B3B;
+  --font-sans: "Be Vietnam Pro", Inter, system-ui, sans-serif;
+  --spacing: 0.25rem;
+  --radius-sm: 8px;
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-section: 24px;
+  --text-display: 36px; --text-display--line-height: 44px;
+  --text-title: 32px; --text-title--line-height: 40px;
+  --text-section: 28px; --text-section--line-height: 36px;
+  --text-heading: 22px; --text-heading--line-height: 30px;
+  --text-body: 16px; --text-body--line-height: 24px;
+  --text-lead: 18px; --text-lead--line-height: 28px;
+  --text-caption: 12px; --text-caption--line-height: 18px;
+}
+@media (min-width: 64rem) { :root {
+  --text-display: 64px; --text-display--line-height: 76px;
+  --text-title: 48px; --text-title--line-height: 60px;
+  --text-section: 36px; --text-section--line-height: 48px;
+  --text-heading: 24px; --text-heading--line-height: 32px;
+  --text-body--line-height: 26px;
+} }
+body { @apply bg-background text-foreground font-sans text-body; }
+:focus-visible { outline: 3px solid var(--color-ring); outline-offset: 3px; }
+button:enabled { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

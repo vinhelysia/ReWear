@@ -5,11 +5,13 @@ const password = "browser-fixture-pass-1";
 async function register(page, name, role) {
   await page.goto("/dang-ky/");
   await page.getByLabel("Họ và tên").fill(name);
-  await page.getByLabel("Bạn muốn").selectOption(role);
+  await expect(page.locator('select[name="role"]')).toHaveCount(0);
   await page.getByLabel("Tên đăng nhập").fill(name.toLowerCase().replace(/ /g, "-"));
   await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByLabel("Nhập lại mật khẩu").fill(password);
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
+  await expect(page.getByRole("heading", { name: "Bạn muốn làm gì?" })).toBeVisible();
+  await page.getByRole("button", { name: role === "donor" ? "Quyên góp quần áo" : "Đăng nhu cầu nhận đồ" }).click();
 }
 
 test("donation is verified, matched, accepted, scheduled and handed over by three separate sessions", async ({ browser }) => {

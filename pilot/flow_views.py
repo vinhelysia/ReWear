@@ -1,5 +1,6 @@
 import uuid
 from functools import wraps
+from urllib.parse import urlencode, urlsplit
 
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -11,11 +12,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
 from . import flows
 from .forms import DonationForm, NeedForm, ReasonForm, RegisterForm, ScheduleForm
-from .frontend import page
+from .frontend import active_activity, page
 from .models import Distribution, Donation, LifecycleEvent, Match, Need, Notification, Profile
 
 KIND_LABELS = {
@@ -31,11 +32,32 @@ def errors_of(form):
     return " ".join(str(error) for errors in form.errors.values() for error in errors) or "Dữ liệu chưa hợp lệ."
 
 
-def home_for(user):
-    if user.is_staff:
-        return "organization"
-    role = Profile.objects.filter(user=user).values_list("role", flat=True).first()
-    return "needs" if role == Profile.Role.RECEIVER else "donations"
+ACTIVITY_HOME = {"donor": "donations", "receiver": "needs", "organization": "organization"}
+
+
+def home_for(request):
+    return ACTIVITY_HOME.get(active_activity(request), "activities")
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def activities(request):
+    if not request.user.is_authenticated:
+        return redirect(f"{reverse('login')}?next={reverse('activities')}")
+    if request.user.is_staff:
+        return redirect("organization")
+    target = request.POST.get("next") or request.GET.get("next", "")
+    if request.method == "POST":
+        activity = request.POST.get("activity")
+        if activity not in Profile.Role.values:
+            raise Http404
+        request.session["member_activity"] = activity
+        home = ACTIVITY_HOME[activity]
+        if url_has_allowed_host_and_scheme(target, allowed_hosts=None) and urlsplit(target).path in (
+                reverse(home), reverse("notifications")):
+            return redirect(target)
+        return redirect(home)
+    return page(request, "activities", "Chọn hoạt động", next=target)
 
 
 def role_required(role):
@@ -49,10 +71,10 @@ def role_required(role):
             if role == "staff":
                 allowed = user.is_staff
             else:
-                allowed = not user.is_staff and Profile.objects.filter(user=user, role=role).exists()
+                allowed = not user.is_staff and active_activity(request) == role
             if not allowed:
                 if request.method == "GET":
-                    return redirect(home_for(user))
+                    return redirect(home_for(request))
                 raise Http404
             return view(request, *args, **kwargs)
         return inner
@@ -61,29 +83,33 @@ def role_required(role):
 
 def sign_in(request):
     if request.user.is_authenticated:
-        return redirect(home_for(request.user))
+        return redirect(home_for(request))
     form = AuthenticationForm(request, data=request.POST or None)
     if request.method == "POST":
         if form.is_valid():
             login(request, form.get_user())
             target = request.POST.get("next", "")
+            if not request.user.is_staff:
+                request.session["member_activity"] = ""
+                query = urlencode({"next": target}) if target else ""
+                return redirect(reverse("activities") + ("?" + query if query else ""))
             if url_has_allowed_host_and_scheme(target, allowed_hosts=None) and target.startswith("/"):
                 return redirect(target)
-            return redirect(home_for(form.get_user()))
+            return redirect(home_for(request))
         messages.error(request, "Tên đăng nhập hoặc mật khẩu chưa đúng.")
     return page(request, "login", "Đăng nhập", next=request.GET.get("next", ""))
 
 
 def register(request):
     if request.user.is_authenticated:
-        return redirect(home_for(request.user))
+        return redirect(home_for(request))
     if request.method == "POST":
         form = RegisterForm(request.POST)
         if form.is_valid():
             with transaction.atomic():
                 user = form.save()
             login(request, user)
-            return redirect(home_for(user))
+            return redirect("activities")
         messages.error(request, errors_of(form))
     return page(request, "register", "Đăng ký")
 

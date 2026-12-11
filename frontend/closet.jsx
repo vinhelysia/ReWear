@@ -84,6 +84,7 @@ export function ClosetNeed() {
     <section className="panel narrow">{state.shifts.length ? <Form>
       <input type="hidden" name="request_id" value={state.requestId}/>
       <label>Tên của bạn (chỉ tình nguyện viên thấy)<input name="display_name" required maxLength="60" autoComplete="name"/></label>
+      {state.emailEnabled && <label>Nhận email khi có áo và nhắc trước ca (tùy chọn)<input type="email" name="email" autoComplete="email"/></label>}
       <label>Món cần<select name="kind" defaultValue="shirt"><Choices options={state.kinds}/></select></label>
       <label>Cỡ (ví dụ M, L hoặc 40)<input name="size" required maxLength="10"/></label>
       <fieldset className="checks"><legend>Ca bạn có thể ghé</legend>
@@ -110,7 +111,7 @@ export function ClosetTicket() {
       <p className={"status " + ticket.status}>{ticket.label}</p>
       <h2>{ticket.item}</h2>
       {ticket.status === "waiting" && <p>Bạn đang ở vị trí <strong>{ticket.position}</strong> trong hàng chờ cỡ này. Giữ trang này mở hoặc lưu đường dẫn để quay lại.</p>}
-      {ticket.status === "held" && <><p><Icon name="pin" size={18}/> Áo đã được giữ cho bạn đến <strong>{ticket.until}</strong> tại {ticket.location}. Đưa mã này cho tình nguyện viên:</p>
+      {ticket.status === "held" && <><p><Icon name="pin" size={18}/> Nhận áo từ <strong>{ticket.starts}</strong> đến <strong>{ticket.until}</strong> tại {ticket.location}. Đưa mã này cho tình nguyện viên:</p>
         <div className="coupon"><small>Mã nhận áo</small><output>{ticket.code}</output></div></>}
       {ticket.status === "received" && <p>Bạn đã nhận áo. Chúc bạn phỏng vấn thật tốt!</p>}
       {ticket.status === "cancelled" && <p>Phiếu đã hủy.</p>}
@@ -123,6 +124,8 @@ export function ClosetTicket() {
         <label>Cỡ mới<input name="size" required maxLength="10"/></label><button>Đổi cỡ</button></Form></section>
       <section className="panel"><h2>Không cần nữa?</h2>
         <Form action={base + "huy/"}><button className="muted">Hủy phiếu</button></Form></section></div>}
+    {ticket.status === "received" && !ticket.fitAnswered && <section className="panel"><h2>Áo có vừa với bạn không?</h2>
+      <Form action={base + "phan-hoi/"}><button name="fits" value="yes">Áo vừa</button> <button name="fits" value="no">Áo chưa vừa</button></Form></section>}
     {ticket.status === "received" && !ticket.answered && <section className="panel"><h2>Bạn đã mặc chiếc áo đó đi phỏng vấn chưa?</h2>
       <p className="hint">Không bắt buộc. Câu trả lời chỉ được tính gộp.</p>
       <Form action={base + "phan-hoi/"}>{state.followUps.map(([value, text]) =>
