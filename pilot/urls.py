@@ -1,10 +1,10 @@
 from django.contrib import admin
 from django.http import HttpResponse
-from django.urls import path
-from . import closet_views as closet, flow_views as flow, views
+from django.urls import path, re_path
+from . import api, closet_views as closet, flow_views as flow, spa, views
 
 urlpatterns = [
-    path("", views.home, name="home"),
+    path("dong-phuc/", views.home, name="home"),
     path("giu/<int:pk>/", views.reserve, name="reserve"),
     path("phieu/<str:code>/", views.ticket, name="ticket"),
     path("phieu/<str:code>/huy/", views.cancel, name="cancel"),
@@ -50,6 +50,21 @@ urlpatterns = [
     path("ban-tu-ao/doi-co/", closet.desk_change, name="closet_desk_change"),
     path("ban-tu-ao/ca/", closet.desk_shift, name="closet_desk_shift"),
     path("ban-tu-ao/ca/<int:pk>/dong/", closet.desk_shift_close, name="closet_desk_shift_close"),
+    path("api/v1/auth/me", api.me),
+    path("api/v1/auth/register", api.register),
+    path("api/v1/auth/login", api.sign_in),
+    path("api/v1/auth/logout", api.sign_out),
+    path("api/v1/auth/activity", api.choose_activity),
+    path("api/v1/auth/profile", api.update_profile),
+    path("api/v1/auth/forgot-password", api.forgot_password),
+    path("api/v1/auth/reset-password", api.reset_password),
+    path("api/v1/notifications", api.notifications),
+    path("api/v1/notifications/read-all", api.read_all_notifications),
+    path("api/v1/notifications/<int:pk>/read", api.read_notification),
+    path("api/v1/community-needs", api.community_needs),
+    path("api/v1/analytics/public", api.public_impact),
+    path("api/v1/analytics/donor", api.donor_impact),
     path("admin/", admin.site.urls),
     path("health/", lambda request: HttpResponse("ok")),
+    re_path(spa.ROUTES, spa.index),
 ]

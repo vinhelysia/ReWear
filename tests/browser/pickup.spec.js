@@ -10,7 +10,7 @@ test("a volunteer receives a shirt, a parent reserves it, and the volunteer hand
   await expect(page.getByRole("status")).toContainText("Đã thêm 1");
 
   const parent = await browser.newPage({ baseURL: "http://127.0.0.1:8471", viewport: { width: 390, height: 844 } });
-  await parent.goto("/");
+  await parent.goto("/dong-phuc/");
   await parent.getByRole("button", { name: "140 cm" }).click();
   await expect(parent.getByRole("article")).toHaveCount(3);
   await parent.getByRole("article").filter({ hasText: "Áo sơ mi trắng" }).getByRole("button").click();

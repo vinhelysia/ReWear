@@ -11,7 +11,7 @@ services:
     runtime: python
     plan: free
     region: singapore
-    buildCommand: npm ci --include=dev && npm run build && pip install -r requirements.txt && python manage.py collectstatic --noinput
+    buildCommand: npm ci --include=dev && npm run build && npm run build:web && pip install -r requirements.txt && python manage.py collectstatic --noinput
     startCommand: python manage.py migrate --noinput && python manage.py prepare_staff && gunicorn pilot.wsgi:application --bind 0.0.0.0:$PORT
     healthCheckPath: /health/
     envVars:
