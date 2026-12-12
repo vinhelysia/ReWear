@@ -15,7 +15,7 @@ class PickupTests(TransactionTestCase):
     def setUp(self):
         self.item = Uniform.objects.create(name="Test shirt", size=145, style="shirt", received=1)
         self.reserve_url = reverse("reserve", args=[self.item.pk])
-        self.client.get("/")
+        self.client.get("/dong-phuc/")
         self.desk = Client()
         self.staff = get_user_model().objects.create_user(username="staff", is_staff=True)
         self.desk.force_login(self.staff)
@@ -27,7 +27,7 @@ class PickupTests(TransactionTestCase):
             self.assertContains(response, "Phiếu nhận đồ")
         booking = Reservation.objects.get()
         other = Client()
-        other.get("/")
+        other.get("/dong-phuc/")
         other.post(self.reserve_url, {"request_id": uuid.uuid4()})
         self.assertEqual(Reservation.objects.count(), 1)
         self.assertEqual(other.get(reverse("ticket", args=[booking.code])).status_code, 404)
@@ -54,7 +54,7 @@ class PickupTests(TransactionTestCase):
         booking = Reservation.objects.get()
         for _ in range(2):
             self.client.post(reverse("cancel", args=[booking.code]))
-        items = self.client.get("/").context["state"]["items"]
+        items = self.client.get("/dong-phuc/").context["state"]["items"]
         self.assertEqual(next(item for item in items if item["id"] == self.item.pk)["available"], 3)
         self.desk.post("/ban-nhan/", {"action": "collect", "code": booking.code})
         booking.refresh_from_db()
@@ -64,7 +64,7 @@ class PickupTests(TransactionTestCase):
     def test_simultaneous_last_shirt(self):
         parents = [Client(), Client()]
         for parent in parents:
-            parent.get("/")
+            parent.get("/dong-phuc/")
         barrier = Barrier(2, timeout=15)
 
         def hold(parent):
@@ -76,5 +76,5 @@ class PickupTests(TransactionTestCase):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             destinations = list(pool.map(hold, parents))
-        self.assertEqual(destinations.count("/"), 1)
+        self.assertEqual(destinations.count("/dong-phuc/"), 1)
         self.assertEqual(Reservation.objects.filter(status="held").count(), 1)

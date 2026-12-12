@@ -22,7 +22,7 @@ function Header() {
       <Icon name={open ? "close" : "menu"}/>Menu</button>
     <nav id="site-nav" className={open ? "open" : ""} aria-label="Điều hướng chính">
       <NavLink href="/tu-ao/">Tủ áo phỏng vấn</NavLink>
-      <NavLink href="/#phieu">Đồng phục</NavLink>
+      <NavLink href="/dong-phuc/">Đồng phục</NavLink>
       {viewer ? <>
         {role && <NavLink href={home}>{homeLabel}</NavLink>}
         {role !== "organization" && <NavLink href="/hoat-dong/">Chọn hoạt động</NavLink>}
@@ -37,7 +37,7 @@ function Header() {
 
 function Footer() {
   return <footer className="site"><div><span>ReWear · Cho quần áo một vòng đời mới</span>
-    <span><a href="/tu-ao/">Tủ áo phỏng vấn</a> · <a href="/">Tủ đồng phục</a></span></div></footer>;
+    <span><a href="/tu-ao/">Tủ áo phỏng vấn</a> · <a href="/dong-phuc/">Tủ đồng phục</a></span></div></footer>;
 }
 
 function Catalog() {
@@ -81,7 +81,7 @@ function Catalog() {
 
 function Ticket() {
   const ticket = state.booking;
-  return <><a href="/">← Tủ đồng phục</a><h1>Phiếu nhận đồ</h1>
+  return <><a href="/dong-phuc/">← Tủ đồng phục</a><h1>Phiếu nhận đồ</h1>
     <section className="panel ticket"><p>{ticket.label}</p><h2>{ticket.uniform}</h2>
       <p>Mã nhận tại bàn</p><output>{ticket.code}</output>
       {ticket.status === "held" && <><p>Đưa mã này cho tình nguyện viên khi đến nhận đồ.</p>

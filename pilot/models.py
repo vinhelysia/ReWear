@@ -83,11 +83,15 @@ class Donation(models.Model):
 
     donor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="donations")
     request_id = models.UUIDField(unique=True)
-    category = models.CharField(max_length=6, choices=Category)
+    # A Category code from the legacy forms, or the free text the web app sends.
+    category = models.CharField(max_length=80, choices=Category)
+    group = models.CharField(max_length=40, blank=True)
+    title = models.CharField(max_length=100, blank=True)
     size = models.CharField(max_length=20)
     condition = models.CharField(max_length=8, choices=Condition)
     quantity = models.PositiveSmallIntegerField()
-    note = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=600, blank=True)
+    inspection = models.JSONField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status, default=Status.PENDING)
     reject_reason = models.CharField(max_length=200, blank=True)
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
@@ -109,10 +113,11 @@ class Need(models.Model):
 
     receiver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="needs")
     request_id = models.UUIDField(unique=True)
-    category = models.CharField(max_length=6, choices=Category)
+    category = models.CharField(max_length=80, choices=Category)
+    group = models.CharField(max_length=40, blank=True)
     size = models.CharField(max_length=20)
     quantity = models.PositiveSmallIntegerField()
-    note = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=1800, blank=True)
     status = models.CharField(max_length=20, choices=Status, default=Status.OPEN)
     created = models.DateTimeField(auto_now_add=True)
 
@@ -154,10 +159,23 @@ class Distribution(models.Model):
     match = models.OneToOneField(Match, on_delete=models.PROTECT, related_name="distribution")
     scheduled_at = models.DateTimeField()
     location = models.CharField(max_length=120)
+    instructions = models.CharField(max_length=600, blank=True)
     status = models.CharField(max_length=12, choices=Status, default=Status.SCHEDULED)
     reschedules = models.PositiveSmallIntegerField(default=0)
     handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     handled_at = models.DateTimeField(null=True)
+
+
+class ApiReceipt(models.Model):
+    """Answer already given to a state-changing API call, replayed when the browser retries with the same Idempotency-Key."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    key = models.CharField(max_length=64)
+    path = models.CharField(max_length=120)
+    answer = models.JSONField()
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "key", "path"], name="unique_api_receipt")]
 
 
 class Notification(models.Model):
