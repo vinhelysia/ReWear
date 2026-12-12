@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.http import HttpResponse
 from django.urls import path, re_path
-from . import api, closet_views as closet, flow_views as flow, spa, views
+from . import api, api_flow as flow_api, closet_views as closet, flow_views as flow, spa, views
 
 urlpatterns = [
     path("dong-phuc/", views.home, name="home"),
@@ -64,6 +64,25 @@ urlpatterns = [
     path("api/v1/community-needs", api.community_needs),
     path("api/v1/analytics/public", api.public_impact),
     path("api/v1/analytics/donor", api.donor_impact),
+    path("api/v1/donations", flow_api.donations),
+    path("api/v1/donations/<str:pk>", flow_api.donation_one),
+    path("api/v1/donations/<str:pk>/submit", flow_api.unsupported),
+    path("api/v1/donations/<str:pk>/delete", flow_api.unsupported),
+    path("api/v1/needs", flow_api.needs),
+    path("api/v1/needs/<str:pk>", flow_api.need_one),
+    path("api/v1/needs/<str:pk>/cancel", flow_api.unsupported),
+    path("api/v1/verification/<str:pk>/approve", flow_api.approve_donation),
+    path("api/v1/verification/<str:pk>/reject", flow_api.reject_donation),
+    path("api/v1/matching/generate", flow_api.generate_matches),
+    path("api/v1/matches", flow_api.matches),
+    path("api/v1/matches/<str:pk>/approve", flow_api.approve_match),
+    path("api/v1/matches/<str:pk>/reject", flow_api.reject_match),
+    path("api/v1/matches/<str:pk>/confirm", flow_api.confirm_match),
+    path("api/v1/matches/<str:pk>/decline", flow_api.refuse_match),
+    path("api/v1/distributions", flow_api.distributions),
+    path("api/v1/distributions/<str:pk>/reschedule", flow_api.reschedule),
+    path("api/v1/distributions/<str:pk>/cancel", flow_api.cancel_distribution),
+    path("api/v1/distributions/<str:pk>/complete", flow_api.complete),
     path("admin/", admin.site.urls),
     path("health/", lambda request: HttpResponse("ok")),
     re_path(spa.ROUTES, spa.index),

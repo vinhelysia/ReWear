@@ -6,12 +6,13 @@ state with a conditional UPDATE, so a repeated click or a second device is a
 no-op instead of a double change.
 """
 import re
+import unicodedata
 
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from .models import Distribution, Donation, LifecycleEvent, Match, Need, Notification
+from .models import Category, Distribution, Donation, LifecycleEvent, Match, Need, Notification
 
 Status = Match.Status
 COMMITTED = (Status.PROPOSED, Status.HELD, Status.CONFIRMED, Status.SCHEDULED, Status.COMPLETED)
@@ -22,6 +23,25 @@ def normalize_size(value):
     """Collapse spaces, upper-case, and drop a trailing "cm" after a number so 170, 170cm and 170 cm are one size."""
     size = re.sub(r"\s+", " ", value).strip().upper()
     return re.sub(r"(?<=\d) ?CM\.?$", "", size)
+
+
+def category_key(value):
+    """Free-text categories compare the same whatever the case, spacing or Unicode form."""
+    return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+
+
+_CODE_OF_LABEL = {category_key(label): code for code, label in Category.choices}
+
+
+def canonical_category(value):
+    """The Category code when the text is one of the five known labels (or codes), else the cleaned text."""
+    text = " ".join(unicodedata.normalize("NFC", value).split())
+    return _CODE_OF_LABEL.get(category_key(text), text if text.casefold() not in Category.values else text.casefold())
+
+
+def demand_key(obj):
+    """What a donation or need is, for matching: category and size, ignoring case and spelling of the size."""
+    return category_key(obj.get_category_display()), normalize_size(obj.size)
 
 
 def committed(obj):
@@ -94,7 +114,7 @@ def run_matching():
                 break
             if donation.donor_id == need.receiver_id:
                 continue
-            if (donation.category, normalize_size(donation.size)) != (need.category, normalize_size(need.size)):
+            if demand_key(donation) != demand_key(need):
                 continue
             if Match.objects.filter(donation=donation, need=need, status__in=REFUSED).exists():
                 continue

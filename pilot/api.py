@@ -14,7 +14,7 @@ from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core.mail import send_mail
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
@@ -27,7 +27,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .flows import normalize_size
+from . import flows
 from .frontend import active_activity
 from .models import Match, Need, Profile
 
@@ -69,7 +69,7 @@ def api(view):
             return view(request, *args, **kwargs)
         except ApiError as failure:
             return error(failure.status, failure.code, failure.message)
-        except Http404:
+        except (Http404, ObjectDoesNotExist):
             return error(404, "NOT_FOUND")
     return inner
 
@@ -284,12 +284,12 @@ def community_needs(request):
               .values("need").annotate(total=Sum("quantity")).values("need", "total")}
     rows = {}
     for need in Need.objects.exclude(status=Need.Status.FULFILLED):
-        key = (need.get_category_display(), normalize_size(need.size))
-        row = rows.setdefault(key, {"quantity": 0, "fulfilled": 0})
+        row = rows.setdefault(flows.demand_key(need), {"category": need.get_category_display(), "size": flows.normalize_size(need.size),
+                                                       "quantity": 0, "fulfilled": 0})
         row["quantity"] += need.quantity
         row["fulfilled"] += min(handed.get(need.pk, 0), need.quantity)
-    return JsonResponse([{"id": demand_id(*key), "category": key[0], "size": key[1], **row}
-                         for key, row in sorted(rows.items()) if row["fulfilled"] < row["quantity"]], safe=False)
+    return JsonResponse([{"id": demand_id(*key), **row} for key, row in sorted(rows.items()) if row["fulfilled"] < row["quantity"]],
+                        safe=False)
 
 
 @api
