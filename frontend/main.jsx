@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
-import { Choices, Form, Icon, SavedLinks, Title, state } from "./shared.jsx";
+import { Choices, Form, GARMENT_SIZES, GarmentSize, Icon, SavedLinks, Title, state } from "./shared.jsx";
 import { Art, Closet, ClosetBag, ClosetDesk, ClosetGive, ClosetNeed, ClosetTicket, Walkthrough } from "./closet.jsx";
 
 
@@ -167,12 +167,14 @@ function Welcome({ hasOpenShift }) {
 }
 
 function Catalog() {
-  const sizes = [...new Set(state.items.map(item => item.size))].sort((a, b) => a - b);
-  const initial = Number(new URLSearchParams(location.search).get("size"));
-  const [size, setSize] = useState(sizes.includes(initial) ? initial : 0);
+  const sizes = [...new Set([...GARMENT_SIZES, ...state.items.map(item => item.size)])];
+  const initial = new URLSearchParams(location.search).get("size")?.toUpperCase();
+  const [size, setSize] = useState(sizes.includes(initial) ? initial : "");
   const items = state.items.filter(item => size ? item.size === size : item.available > 0);
+  const count = items.reduce((sum, item) => sum + item.available, 0);
   useEffect(() => {
-    const target = location.hash.slice(1) || (size ? "dong-phuc" : "");
+    const target = location.hash.slice(1) || (initial ? "dong-phuc" : "");
+    if (initial && !size) choose("");
     if (target) document.getElementById(target)?.scrollIntoView({ behavior: "instant" });
   }, []);
   function choose(value) {
@@ -185,24 +187,24 @@ function Catalog() {
   return <>
     <Welcome hasOpenShift={state.hasOpenShift}/>
     <section id="dong-phuc" className="uniform-head">
-      <div><h2>Đồng phục truyền khóa</h2><p className="hint">Chọn chiều cao của học sinh để tìm đồng phục vừa cỡ.</p></div>
-      <div className="uniform-count"><strong>{state.items.reduce((sum, item) => sum + item.available, 0)}</strong> chiếc có thể nhận</div>
+      <div><h2>Đồng phục truyền khóa</h2><p className="hint">Chọn cỡ bạn thường mặc. Nếu chưa chắc, hãy xem nhãn của bộ đồng phục đang mặc vừa.</p></div>
+      <div className="uniform-count" role="status"><strong>{count}</strong> chiếc{size && " cỡ " + size} có thể nhận</div>
     </section>
-    <fieldset className="filters"><legend>Cỡ theo chiều cao</legend>
-      {[0, ...sizes].map(value => <button key={value} type="button" aria-pressed={size === value}
-        onClick={() => choose(value)}>{value ? value + " cm" : "Còn trong kho"}</button>)}
+    <fieldset className="filters"><legend>Cỡ đồng phục</legend>
+      {["", ...sizes].map(value => <button key={value} type="button" aria-pressed={size === value}
+        onClick={() => choose(value)}>{value || "Còn hàng"}</button>)}
     </fieldset>
-    {!items.length && <p className="empty-line">Hiện chưa có đồng phục trong kho.
-      {(!state.viewer || state.viewer.role === "receiver") && <> Bạn có thể <a href={state.viewer ? "/nhu-cau/" : "/dang-ky/"}>gửi nhu cầu qua tổ chức</a> để tìm đồ phù hợp.</>}
+    {!count && <p className="empty-line">Hiện chưa có đồng phục{size && " cỡ " + size} trong kho.
+      {(!state.viewer || state.viewer.role === "receiver") && <> Bạn có thể <a href={state.viewer ? "/nhu-cau/" + (size ? "?size=" + encodeURIComponent(size) : "") : "/dang-ky/"}>gửi nhu cầu qua tổ chức</a> để tìm đồ phù hợp.</>}
     </p>}
-    <div className="grid">{items.map(item => <article key={item.id}>
-      <span className="size">{item.size} <small>cm</small></span>
+    {count > 0 && <div className="grid">{items.map(item => <article key={item.id}>
+      <span className="size"><small>Cỡ</small> {item.size}</span>
       <h2>{item.name}</h2><p>Còn {item.available} chiếc</p>
       <Form action={'/giu/' + item.id + '/'}>
         <input type="hidden" name="request_id" value={item.requestId}/>
         <button disabled={!item.available}>{item.available ? "Giữ chiếc này" : "Hết cỡ này"}</button>
       </Form>
-    </article>)}</div>
+    </article>)}</div>}
     {state.wallet.length > 0 && <section id="phieu" className="panel"><h2>Phiếu đồng phục của tôi</h2>
       <ul>{state.wallet.map(ticket => <li key={ticket.code}>
         <a href={'/phieu/' + ticket.code + '/'}>{ticket.uniform} · {ticket.label}</a></li>)}</ul>
@@ -234,7 +236,7 @@ function Desk() {
     </section><section className="panel"><h2>Nhập đồ đã kiểm đếm</h2>
       <Form><input type="hidden" name="request_id" value={state.intakeId}/>
         <label>Mẫu và cỡ<select name="item" required>{state.items.map(item =>
-          <option key={item.id} value={item.id}>{item.name} · {item.size} cm</option>)}</select></label>
+          <option key={item.id} value={item.id}>{item.name} · Cỡ {item.size}</option>)}</select></label>
         <label>Số chiếc mới nhận<input name="qty" type="number" min="1" max="999" defaultValue="1" required/></label>
         <button name="action" value="intake">Thêm vào kho</button></Form>
     </section></div>
@@ -278,7 +280,7 @@ function Donations() {
     <div className="columns"><section className="panel"><h2>Gửi quyên góp</h2>
       <Form action="/quyen-gop/gui/"><input type="hidden" name="request_id" value={state.requestId}/>
         <label>Loại<select name="category">{<Choices options={state.categories}/>}</select></label>
-        <label>Cỡ (ví dụ 140 hoặc M)<input name="size" required maxLength="20"/></label>
+        <GarmentSize label="Cỡ ghi trên nhãn"/>
         <label>Tình trạng<select name="condition"><Choices options={state.conditions}/></select></label>
         <label>Số lượng<input name="quantity" type="number" min="1" max="999" defaultValue="1" required/></label>
         <label>Ghi chú<input name="note" maxLength="300"/></label>
@@ -303,7 +305,7 @@ function Needs() {
     <div className="columns"><section className="panel"><h2>Gửi nhu cầu</h2>
       <Form action="/nhu-cau/gui/"><input type="hidden" name="request_id" value={state.requestId}/>
         <label>Loại<select name="category"><Choices options={state.categories}/></select></label>
-        <label>Cỡ (ví dụ 140 hoặc M)<input name="size" required maxLength="20"/></label>
+        <GarmentSize label="Cỡ bạn thường mặc" initial={new URLSearchParams(location.search).get("size")?.toUpperCase()}/>
         <label>Số lượng<input name="quantity" type="number" min="1" max="999" defaultValue="1" required/></label>
         <label>Ghi chú<input name="note" maxLength="300"/></label>
         <button>Gửi nhu cầu</button></Form>

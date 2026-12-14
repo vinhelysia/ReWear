@@ -332,8 +332,13 @@ article h2 { font-size: 1.1rem; margin-top: 1rem; }
 .size small { font-size: .9rem; font-weight: 500; }
 .filters { padding: 0; margin: 0 0 1.25rem; border: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .filters legend { width: 100%; }
-.filters button { border-radius: 999px; }
+.filters button { min-width: 52px; padding-inline: .95rem; border-radius: 999px; }
 .filters [aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
+@media (max-width: 420px) {
+  .filters { gap: .3rem; }
+  .filters button { flex: 1; min-width: 44px; padding-inline: .25rem; }
+  .filters button:first-of-type { flex: 1.85; min-width: max-content; padding-inline: .5rem; font-size: .92rem; }
+}
 output { display: block; font: 800 clamp(1.6rem, 7vw, 2.4rem) ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .12em; word-break: break-all; }
 
 /* ---------- status chips ---------- */
@@ -407,6 +412,20 @@ output { display: block; font: 800 clamp(1.6rem, 7vw, 2.4rem) ui-monospace, "SF 
 .uniform-head h2 { margin-bottom: .15rem; }
 .uniform-count { padding: .45rem .9rem; border-radius: 12px; background: var(--brand-50); border: 1px solid var(--line); color: var(--brand); }
 .uniform-count strong { font-size: 1.25rem; }
+
+.garment-size { border: 0; margin: 0 0 1rem; padding: 0; }
+.size-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(3.6rem, 1.25fr); gap: clamp(.25rem, 1vw, .5rem); }
+.size-options label { position: relative; }
+.size-options input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.size-options span {
+  display: grid; place-items: center; min-height: 46px; border: 1px solid #8fa598; border-radius: 12px;
+  color: var(--brand-800); transition: background-color 160ms, color 160ms, border-color 160ms;
+}
+.size-options input:hover + span { background: var(--brand-50); border-color: var(--brand); }
+.size-options input:checked + span { background: var(--brand); color: #fff; border-color: var(--brand); }
+.size-options input:focus-visible + span { outline: 3px solid #266cad; outline-offset: 2px; }
+.garment-size > label { margin-top: .75rem; animation: rise 180ms var(--ease); }
+.garment-size > label input { margin-bottom: 0; }
 
 .size-pills { display: flex; flex-wrap: wrap; gap: .45rem; margin: -.35rem 0 1rem; }
 .size-pills button { min-height: 40px; min-width: 48px; padding: .35rem .85rem; border-radius: 999px; font-weight: 700; }

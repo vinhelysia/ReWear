@@ -11,8 +11,14 @@ def pickup_code():
 
 
 class Uniform(models.Model):
+    class Size(models.TextChoices):
+        S = "S", "S"
+        M = "M", "M"
+        L = "L", "L"
+        XL = "XL", "XL"
+
     name = models.CharField("Tên đồng phục", max_length=100)
-    size = models.PositiveSmallIntegerField("Cỡ theo chiều cao (cm)")
+    size = models.CharField("Cỡ trên nhãn", max_length=10, choices=Size.choices)
     style = models.CharField("Loại", max_length=6, choices=[("sport", "Áo thể dục"), ("shirt", "Áo sơ mi"), ("pants", "Quần")])
     received = models.PositiveIntegerField("Tổng đã kiểm nhận", default=0)
 
@@ -21,7 +27,7 @@ class Uniform(models.Model):
         constraints = [models.UniqueConstraint(fields=["name", "size"], name="unique_uniform_size")]
 
     def __str__(self):
-        return f"{self.name} · {self.size} cm"
+        return f"{self.name} · Cỡ {self.size}"
 
 
 class Intake(models.Model):

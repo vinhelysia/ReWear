@@ -15,12 +15,29 @@ from .models import Reservation, Uniform
 class PickupTests(TransactionTestCase):
     def setUp(self):
         cache.clear()
-        self.item = Uniform.objects.create(name="Test shirt", size=145, style="shirt", received=1)
+        self.item = Uniform.objects.create(name="Test shirt", size="XL", style="shirt", received=1)
         self.reserve_url = reverse("reserve", args=[self.item.pk])
         self.client.get("/")
         self.desk = Client()
         self.staff = get_user_model().objects.create_user(username="staff", is_staff=True)
         self.desk.force_login(self.staff)
+
+    def test_old_stock_stays_separate_from_letter_sizes(self):
+        old = Uniform.objects.create(name=self.item.name, size="145", style="shirt", received=1)
+        response = self.client.post(reverse("reserve", args=[old.pk]), {"request_id": uuid.uuid4()}, follow=True)
+        self.assertEqual(response.context["state"]["booking"]["uniform"], "Test shirt · Cỡ 145")
+        public = self.client.get("/").context["state"]["items"]
+        self.assertEqual([i["size"] for i in public if i["name"] == self.item.name], ["XL"])
+        desk = self.desk.get("/ban-nhan/").context["state"]
+        self.assertEqual(desk["holds"][0]["uniform"], "Test shirt · Cỡ 145")
+        self.assertNotIn(old.pk, [i["id"] for i in desk["items"]])
+        self.desk.post("/ban-nhan/", {"action": "intake", "item": old.pk, "qty": "2", "request_id": uuid.uuid4()})
+        old.refresh_from_db()
+        self.assertEqual(old.received, 1)
+        self.client.post(reverse("cancel", args=[Reservation.objects.get().code]))
+        public = self.client.get("/").context["state"]["items"]
+        self.assertEqual({i["size"]: i["available"] for i in public if i["name"] == self.item.name},
+                         {"145": 1, "XL": 1})
 
     def test_two_devices_and_repeat_submissions(self):
         key = uuid.uuid4()

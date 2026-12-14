@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 export const state = JSON.parse(document.getElementById("rewear-state").textContent);
 
@@ -15,6 +15,31 @@ export function Title({ children, lead }) {
 
 export function Choices({ options }) {
   return options.map(([value, label]) => <option key={value} value={value}>{label}</option>);
+}
+
+export const GARMENT_SIZES = ["S", "M", "L", "XL"];
+
+export function GarmentSize({ label, initial = "", onChange, maxLength = 20 }) {
+  const [choice, setChoice] = useState(GARMENT_SIZES.includes(initial) ? initial : "");
+  const [custom, setCustom] = useState("");
+  function choose(value) {
+    setChoice(value);
+    onChange?.(value === "other" ? custom : value);
+  }
+  return <fieldset className="garment-size">
+    <legend>{label}</legend>
+    <div className="size-options">
+      {[...GARMENT_SIZES, "other"].map(value => <label key={value}>
+        <input type="radio" name="size_choice" value={value} required
+          checked={choice === value} onChange={() => choose(value)}/>
+        <span>{value === "other" ? "Khác" : value}</span>
+      </label>)}
+    </div>
+    {choice === "other" ? <label>Cỡ khác trên nhãn
+      <input name="size" required maxLength={maxLength} autoCapitalize="characters" placeholder="Ví dụ XS, XXL, 38"
+        value={custom} onChange={event => { setCustom(event.target.value); onChange?.(event.target.value); }}/>
+    </label> : <input type="hidden" name="size" value={choice}/>}
+  </fieldset>;
 }
 
 const LOCAL_KEY = "rewear.saved.v1";

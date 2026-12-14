@@ -5,7 +5,7 @@ const make = browser => browser.newPage({ baseURL: "http://127.0.0.1:8471", view
 async function ask(page, name, size = "M") {
   await page.goto("/tu-ao/can/");
   await page.getByLabel(/Tên của bạn/).fill(name);
-  await page.getByLabel(/Cỡ \(ví dụ/).fill(size);
+  await page.getByRole("radio", { name: size, exact: true }).check();
   await page.getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "Đăng ký nhận áo" }).click();
   await expect(page.getByRole("heading", { name: "Phiếu của tôi" })).toBeVisible();

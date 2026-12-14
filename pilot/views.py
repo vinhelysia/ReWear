@@ -35,7 +35,9 @@ def walkthrough(request):
 def home(request):
     if "parent_id" not in request.session:
         request.session["parent_id"] = str(uuid.uuid4())
-    items = list(inventory().values("id", "name", "size", "style", "available"))
+    # A returned legacy item can still be reserved by its original label.
+    stock = inventory().filter(Q(size__in=Uniform.Size.values) | Q(available__gt=0))
+    items = list(stock.values("id", "name", "size", "style", "available"))
     for item in items:
         item["requestId"] = str(uuid.uuid4())
     wallet = Reservation.objects.filter(owner=request.session["parent_id"]).select_related("uniform").order_by("-created")
@@ -94,6 +96,9 @@ def desk(request):
         action = request.POST.get("action")
         if action == "intake":
             item = get_object_or_404(Uniform, pk=request.POST.get("item") if request.POST.get("item", "").isdigit() else 0)
+            if item.size not in Uniform.Size.values:
+                messages.error(request, "Danh sách cỡ đã thay đổi. Hãy chọn lại cỡ ghi trên nhãn.")
+                return redirect("desk")
             qty = request.POST.get("qty", "")
             if qty.isascii() and qty.isdigit() and 1 <= len(qty) <= 3 and int(qty) > 0:
                 try:
@@ -121,7 +126,9 @@ def desk(request):
             messages.info(request, status.label if changed else "Phiếu đã được xử lý trước đó.")
             return redirect("desk")
     holds = Reservation.objects.filter(status=Reservation.Status.HELD).select_related("uniform").order_by("created")
+    items = Uniform.objects.filter(size__in=Uniform.Size.values).values("id", "name", "size")
     return page(request, "desk", "Bàn giao nhận", booking=ticket_data(booking) if booking else None,
-                items=list(Uniform.objects.values("id", "name", "size")), intakeId=str(uuid.uuid4()),
+                items=sorted(items, key=lambda item: (item["name"], Uniform.Size.values.index(item["size"]))),
+                intakeId=str(uuid.uuid4()),
                 holds=[ticket_data(hold) for hold in holds],
                 handed=Reservation.objects.filter(status=Reservation.Status.COLLECTED).count())

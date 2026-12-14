@@ -20,14 +20,20 @@ test("donation is verified, matched, accepted, scheduled and handed over by thre
 
   await register(donor, "Mai Donor", "donor");
   await expect(donor.getByRole("heading", { name: "Quyên góp của tôi" })).toBeVisible();
-  await donor.getByLabel("Cỡ (ví dụ 140 hoặc M)").fill("150");
+  await donor.getByRole("radio", { name: "Khác" }).check();
+  await donor.getByLabel("Cỡ khác trên nhãn").fill("XXL");
+  await donor.getByRole("radio", { name: "L", exact: true }).check();
+  await expect(donor.getByLabel("Cỡ khác trên nhãn")).toHaveCount(0);
   await donor.getByLabel("Số lượng").fill("2");
   await donor.getByRole("button", { name: "Gửi quyên góp" }).click();
   await expect(donor.getByRole("status")).toContainText("Đã gửi quyên góp");
   await expect(donor.getByText("Chờ kiểm tra")).toBeVisible();
 
   await register(receiver, "Lan Receiver", "receiver");
-  await receiver.getByLabel("Cỡ (ví dụ 140 hoặc M)").fill("150");
+  await receiver.goto("/?size=L#dong-phuc");
+  await receiver.getByRole("link", { name: "gửi nhu cầu qua tổ chức" }).click();
+  await expect(receiver.getByRole("radio", { name: "L", exact: true })).toBeChecked();
+  await expect(receiver.locator("body")).not.toContainText(/chiều cao|cân nặng/i);
   await receiver.getByLabel("Số lượng").fill("2");
   await receiver.getByRole("button", { name: "Gửi nhu cầu" }).click();
   await expect(receiver.getByText("Đang chờ ghép")).toBeVisible();

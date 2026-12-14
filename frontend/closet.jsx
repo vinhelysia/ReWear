@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Choices, Form, Icon, SavedLinks, Title, saveLocalCloset, state } from "./shared.jsx";
+import { Choices, Form, GARMENT_SIZES, GarmentSize, Icon, SavedLinks, Title, saveLocalCloset, state } from "./shared.jsx";
 
 function usePoll(url, initial, ms = 2500, onData) {
   const [data, setData] = useState(initial);
@@ -45,12 +45,10 @@ function RefreshWarning({ stale }) {
   return stale && <p role="alert" className="notice">Chưa cập nhật được. Đang hiển thị dữ liệu lần trước và thử kết nối lại.</p>;
 }
 
-const QUICK_SIZES = ["S", "M", "L", "XL"];
-
 function SizePills({ current, onPick }) {
   const normalized = normalizedSize(current || "");
   return <div className="size-pills" role="group" aria-label="Chọn nhanh cỡ phổ biến">
-    {QUICK_SIZES.map(s => <button key={s} type="button" className="muted" aria-pressed={normalized === s}
+    {GARMENT_SIZES.map(s => <button key={s} type="button" className="muted" aria-pressed={normalized === s}
       onClick={() => onPick(s)}>{s}</button>)}
   </div>;
 }
@@ -407,8 +405,7 @@ export function ClosetNeed() {
         {state.emailEnabled && <label>Nhận email khi có áo và nhắc trước ca (tùy chọn)
           <input type="email" name="email" autoComplete="email" maxLength="254"/></label>}
         <label>Món cần<select name="kind" value={kind} onChange={event => setKind(event.target.value)}><Choices options={state.kinds}/></select></label>
-        <label>Cỡ (ví dụ M, L hoặc 40)<input name="size" value={size} onChange={e => setSize(e.target.value)} required maxLength="10" autoCapitalize="characters"/></label>
-        <SizePills current={size} onPick={setSize}/>
+        <GarmentSize label="Cỡ bạn thường mặc" onChange={setSize} maxLength={10}/>
         <fieldset className="checks choose-shift"><legend>Ca bạn có thể ghé</legend>
           {state.shifts.map(shift => <label key={shift.id} className="check">
             <input type="checkbox" name="shifts" value={shift.id} checked={chosen.includes(shift.id)} onChange={() => toggle(shift.id)}/> {shift.label}</label>)}</fieldset>
