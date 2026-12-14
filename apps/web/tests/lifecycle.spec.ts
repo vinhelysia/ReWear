@@ -1,0 +1,50 @@
+import { expect,test } from "@playwright/test";
+import type { Platform } from "../src/services/platform";
+import type { DemoState } from "../src/services/demo/store";
+const base="http://127.0.0.1:4180";
+test("expired approval releases the batch without exposing another receiver or adding impact",async({page})=>{
+  await page.goto(base+"/about");
+  const result=await page.evaluate(async()=>{
+    const source="/src/services/demo/platform.ts",db="/src/services/demo/store.ts";
+    const api:Platform=(await import(source)).demoPlatform;
+    const {access}=await import(db);
+    await api.demoLogin!("mai");await api.chooseActivity("DONOR");
+    const donation=String(await api.execute({type:"donate",item:{category:"Áo sơ mi",size:"M",quantity:2},submitNow:true},"d"));
+    await api.demoLogin!("club");
+    await api.execute({type:"verify",id:donation,quantity:2,inspection:{physical:true,category:"Áo sơ mi",size:"M",condition:"GOOD",storage:"A",notes:""}},"v");
+    await api.execute({type:"generate"},"g");
+    const m=(await api.workspace("ORGANIZATION")).matches[0];
+    await api.execute({type:"approve",id:m.id},"a");
+    await api.register("other@example.test","demo-password","Thành viên khác");await api.chooseActivity("RECEIVER");
+    const other=(await api.workspace("RECEIVER")).matches.length;
+    await access("readwrite",(s:DemoState)=>{s.matches.find(x=>x.id===m.id)!.expiresAt="2020-01-01T00:00:00Z";});
+    await api.demoLogin!("lan");await api.chooseActivity("RECEIVER");
+    const expired=(await api.workspace("RECEIVER")).matches.find(x=>x.id===m.id);
+    let refused=false;try{await api.execute({type:"confirm",id:m.id},"too-late");}catch{refused=true;}
+    const notice=(await api.notices()).find(x=>x.title.includes("Hết hạn"));
+    await api.demoLogin!("club");
+    const batch=(await api.workspace("ORGANIZATION")).donations.find(d=>d.id===donation);
+    return {other,expired:expired?.expired,status:expired?.status,refused,held:batch?.reserved,done:(await api.impact()).items,href:notice?.href};
+  });
+  expect(result).toMatchObject({other:0,expired:true,status:"CANCELLED",refused:true,held:0,done:0});
+  expect(result.href).toMatch(/^\/receiver\/needs\//);
+});
+test("mock password recovery is single-use and survives a page reload",async({page})=>{
+  await page.goto(base+"/register");await page.getByRole("button",{name:"Tiếp tục"}).click();
+  await page.getByLabel("Họ và tên").fill("An");await page.getByLabel("Email",{exact:true}).fill("an@example.test");
+  await page.getByLabel("Mật khẩu",{exact:true}).fill("first-test-pass");await page.getByLabel("Xác nhận mật khẩu").fill("first-test-pass");
+  await page.getByRole("button",{name:"Tiếp tục"}).click();await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await expect(page.getByRole("heading",{name:"Chào bạn, An"})).toBeVisible();
+  await page.goto(base+"/profile");await page.getByLabel("Tên hiển thị").fill("An Nguyễn");
+  await page.getByRole("button",{name:"Lưu thay đổi"}).click();await expect(page.getByText("Đã lưu thay đổi.")).toBeVisible();
+  await page.goto(base+"/forgot-password");await page.getByLabel("Email đã đăng ký").fill("an@example.test");
+  await page.getByRole("button",{name:"Gửi yêu cầu khôi phục"}).click();
+  await page.getByRole("link",{name:"Mở liên kết đặt lại trong hộp thư minh họa"}).click();
+  await page.getByLabel("Mật khẩu mới").fill("second-test-pass");await page.getByLabel("Nhập lại mật khẩu").fill("second-test-pass");
+  await page.getByRole("button",{name:"Cập nhật mật khẩu"}).click();await expect(page.getByText(/Mật khẩu đã cập nhật/)).toBeVisible();
+  await page.reload();await page.getByLabel("Mật khẩu mới").fill("third-test-pass");await page.getByLabel("Nhập lại mật khẩu").fill("third-test-pass");
+  await page.getByRole("button",{name:"Cập nhật mật khẩu"}).click();await expect(page.getByRole("alert")).toContainText("đã được sử dụng");
+  await page.goto(base+"/login");await page.getByLabel("Email",{exact:true}).fill("an@example.test");await page.getByLabel("Mật khẩu",{exact:true}).fill("second-test-pass");
+  await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();await page.getByRole("button",{name:"Quyên góp quần áo"}).click();
+  await expect(page.getByRole("heading",{name:"Chào bạn, An Nguyễn"})).toBeVisible();
+});

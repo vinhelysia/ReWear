@@ -6,13 +6,19 @@ from django.middleware.csrf import get_token
 from django.shortcuts import render
 
 
+def active_activity(request):
+    if request.user.is_staff:
+        return "organization"
+    return request.session.get("member_activity", getattr(getattr(request.user, "profile", None), "role", ""))
+
+
 def viewer(request):
     user = request.user
     if not user.is_authenticated:
         return None
     profile = getattr(user, "profile", None)
     return {"name": profile.full_name if profile else user.get_username(),
-            "role": "organization" if user.is_staff else getattr(profile, "role", ""),
+            "role": active_activity(request),
             "unread": user.notifications.filter(read_at__isnull=True).count()}
 
 

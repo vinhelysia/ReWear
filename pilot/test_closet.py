@@ -61,10 +61,61 @@ class ClosetTests(TransactionTestCase):
         first.refresh_from_db()
         self.assertEqual(first.status, "received")
         self.assertEqual(self.board()["summary"], "1 bạn đã nhận · 2 bạn có áo chờ thử · 2 bạn còn thiếu áo")
-        self.assertEqual(self.board()["fit"], "Đã trao áo cho 1 trong 5 lượt đăng ký")
+        self.assertEqual(self.board()["handover"], "Đã trao áo cho 1 trong 5 lượt đăng ký")
+        self.assertEqual(self.board()["fit"], "Chưa có phản hồi về độ vừa.")
 
         page = donor.get(f"/tu-ao/tui/{bag.token}/").context["state"]["bag"]
         self.assertEqual((page["counted"], page["given"], page["held"]), (8, 1, 2))
+
+    def test_expiry_reassigns_and_future_pickup_preserves_code(self):
+        self.receive([("shirt", "M", 1)])
+        self.ask("An")
+        other = self.ask("Bình")
+        now = timezone.now()
+        later = Shift.objects.create(starts_at=now + timedelta(hours=1), ends_at=now + timedelta(hours=3), location="CLB")
+        other.shifts.set([later])
+        Shift.objects.filter(pk=self.shift.pk).update(ends_at=now)
+        self.board()
+        other.refresh_from_db()
+        self.assertEqual(other.status, "held")
+        self.assertEqual(closet.collect(other.code, self.staff), "early")
+        Shift.objects.filter(pk=later.pk).update(starts_at=now)
+        self.assertTrue(closet.collect(other.code, self.staff))
+
+    def test_opt_in_mail_and_reminder_are_sent_once(self):
+        from django.core import mail
+        now = timezone.now()
+        Shift.objects.filter(pk=self.shift.pk).update(starts_at=now + timedelta(hours=2))
+        with self.settings(CLOSET_EMAIL_ENABLED=True, DEFAULT_FROM_EMAIL="club@example.org",
+                           EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            Client().post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": "An", "kind": "shirt",
+                          "size": "M", "shifts": [self.shift.pk], "email": "student@example.org"})
+            self.ask("Bình")
+            self.receive([("shirt", "M", 2)])
+            call_command("process_closet_holds")
+            call_command("process_closet_holds")
+            self.assertEqual(len(mail.outbox), 1)
+            Shift.objects.filter(pk=self.shift.pk).update(starts_at=now + timedelta(minutes=30))
+            call_command("process_closet_holds")
+            call_command("process_closet_holds")
+            self.assertEqual(len(mail.outbox), 2)
+            self.assertTrue(all(message.to == ["student@example.org"] for message in mail.outbox))
+
+    def test_email_is_erased_once_the_ticket_is_finished(self):
+        with self.settings(CLOSET_EMAIL_ENABLED=True, DEFAULT_FROM_EMAIL="club@example.org"):
+            def ask_with_email(name, email):
+                Client().post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": name, "kind": "shirt",
+                              "size": "M", "shifts": [self.shift.pk], "email": email})
+                return ClosetRequest.objects.get(display_name=name)
+            self.receive([("shirt", "M", 1)])
+            received, cancelled = ask_with_email("An", "an@example.org"), ask_with_email("Bình", "binh@example.org")
+            self.assertEqual(received.email, "an@example.org")
+            self.assertEqual(cancelled.email, "binh@example.org")
+            self.assertTrue(closet.collect(received.code, self.staff))
+            self.assertTrue(closet.cancel(cancelled.pk))
+            received.refresh_from_db()
+            cancelled.refresh_from_db()
+            self.assertEqual((received.email, cancelled.email), ("", ""))
 
     def test_code_works_once_and_unknown_code_is_harmless(self):
         self.receive([("shirt", "M", 1)])

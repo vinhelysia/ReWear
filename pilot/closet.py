@@ -6,8 +6,8 @@ Rules
   waiting time.
 - A hold lasts until the end of the earliest still-open shift the student chose,
   then the garment goes back to the pool and the student back to the queue.
-- Holds expire lazily (on every board read and every allocation); there is no
-  background scheduler on the free Render plan.
+- Holds expire on board reads and allocations. The process_closet_holds
+  command also processes expiry when scheduled.
 - Lock order is always: item rows, then request rows. A partial unique index
   (one_hold_per_item) backs this up in the database.
 """
@@ -58,7 +58,8 @@ def _unhold(request, item, status=Req.WAITING):
     if item:
         ClosetItem.objects.filter(pk=item.pk, status=Item.HELD).update(status=Item.AVAILABLE)
     ClosetRequest.objects.filter(pk=request.pk).update(
-        status=status, item=None, code=None, shift=None, hold_expires_at=None)
+        status=status, item=None, code=None, shift=None, hold_expires_at=None,
+        **({"email": ""} if status == Req.CANCELLED else {}))
 
 
 def _over(request, now):
@@ -118,15 +119,16 @@ def _assign_available(demo):
         item = stock.popleft()
         ClosetItem.objects.filter(pk=item.pk).update(status=Item.HELD)
         ClosetRequest.objects.filter(pk=request.pk).update(
-            status=Req.HELD, item=item, shift=shift, hold_expires_at=shift.ends_at, code=pickup_code())
+            status=Req.HELD, item=item, shift=shift, hold_expires_at=shift.ends_at, code=pickup_code(),
+            hold_notified=False, reminder_sent=False)
         held.append(request)
     return held
 
 
 @transaction.atomic
-def submit_request(request_id, name, kind, size, shifts, *, demo=False):
+def submit_request(request_id, name, kind, size, shifts, email="", *, demo=False):
     request, created = ClosetRequest.objects.get_or_create(request_id=request_id, defaults={
-        "display_name": name, "kind": kind, "size": normalize_size(size), "demo": demo})
+        "display_name": name, "email": email if not demo else "", "kind": kind, "size": normalize_size(size), "demo": demo})
     if created:
         request.shifts.set(shifts)
         allocate(demo=demo)
@@ -156,13 +158,16 @@ def collect(code, staff):
     request, item = _lock_pair(pk)
     if request.status != Req.HELD or not item or request.code != code:
         return False
-    if _over(request, timezone.now()):
+    now = timezone.now()
+    if _over(request, now):
         _unhold(request, item)
         allocate(demo=request.demo)
         return False
+    if request.shift.starts_at > now:
+        return "early"
     ClosetItem.objects.filter(pk=item.pk).update(status=Item.GIVEN)
     return ClosetRequest.objects.filter(pk=request.pk, status=Req.HELD).update(
-        status=Req.RECEIVED, collected_at=timezone.now(), handled_by=staff, code=None, hold_expires_at=None) == 1
+        status=Req.RECEIVED, collected_at=timezone.now(), handled_by=staff, code=None, hold_expires_at=None, email="") == 1
 
 
 @transaction.atomic
@@ -249,12 +254,15 @@ def board(*, demo=False):
         rows.append(data)
     totals = {key: sum(row[key] for row in rows) for key in ("waiting", "held", "received", "available", "missing", "pledged", "netMissing")}
     registered = totals["waiting"] + totals["held"] + totals["received"]
+    fit_counts = requests.filter(status=Req.RECEIVED).aggregate(
+        answered=Count("fits"), yes=Count("pk", filter=Q(fits=True)))
     answers = dict(FollowUp.objects.filter(request__demo=demo).values_list("answer").annotate(n=Count("id")))
     return {
         "rows": rows, "totals": totals, "registered": registered,
         "demo": demo, "pledgedBags": pending.count(),
         "summary": f"{totals['received']} bạn đã nhận · {totals['held']} bạn có áo chờ thử · {totals['missing']} bạn còn thiếu áo",
-        "fit": f"Đã trao áo cho {totals['received']} trong {registered} lượt đăng ký" if registered else "",
+        "handover": f"Đã trao áo cho {totals['received']} trong {registered} lượt đăng ký" if registered else "",
+        "fit": f"{fit_counts['yes']} trong {fit_counts['answered']} bạn phản hồi rằng áo vừa." if fit_counts["answered"] else "Chưa có phản hồi về độ vừa.",
         "given": items.filter(status=Item.GIVEN).count(),
         "followUp": {"worn": answers.get("worn", 0), "answered": sum(answers.values())},
         "shifts": [{"id": shift.id, "label": str(shift), "location": shift.location}

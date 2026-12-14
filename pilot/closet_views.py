@@ -42,6 +42,7 @@ class SizeField(forms.CharField):
 
 class NeedForm(forms.Form):
     request_id = forms.UUIDField()
+    email = forms.EmailField(required=False, max_length=254)
     display_name = forms.CharField(max_length=60)
     kind = forms.ChoiceField(choices=Category.choices)
     size = SizeField(max_length=10)
@@ -151,6 +152,8 @@ def request_data(item, request=None):
             "position": closet.queue_position(item), "code": item.code if item.status == ClosetRequest.Status.HELD else None,
             "until": local(item.hold_expires_at).strftime("%H:%M %d/%m") if item.hold_expires_at else None,
             "location": item.shift.location if item.shift else None,
+            "starts": local(item.shift.starts_at).strftime("%H:%M %d/%m") if item.shift else None,
+            "fitAnswered": item.fits is not None,
             "hasOpenShift": has_open,
             "answered": item.status == ClosetRequest.Status.RECEIVED and hasattr(item, "follow_up")}
     if request is not None and item.status == ClosetRequest.Status.HELD and item.code:
@@ -219,12 +222,13 @@ def need(request):
             messages.error(request, errors_of(form))
             return redirect("closet_need")
         data = form.cleaned_data
-        item, _ = closet.submit_request(data["request_id"], data["display_name"].strip(), data["kind"], data["size"], data["shifts"])
+        item, _ = closet.submit_request(data["request_id"], data["display_name"].strip(), data["kind"], data["size"], data["shifts"],
+                                        data["email"] if settings.CLOSET_EMAIL_ENABLED else "")
         remember_session_item(request, "closet_tickets", str(item.ticket))
         return redirect("closet_ticket", ticket=item.ticket)
     shifts = [{"id": shift.id, "label": str(shift)} for shift in closet.open_shifts()]
     return page(request, "closet_need", "Tôi cần áo", requestId=str(uuid.uuid4()), kinds=kinds(), shifts=shifts,
-                saved=saved_closet_links(request))
+                emailEnabled=settings.CLOSET_EMAIL_ENABLED, saved=saved_closet_links(request))
 
 
 def current_ticket(ticket):
@@ -292,8 +296,14 @@ def ticket_cancel(request, ticket):
 @require_POST
 @rate_limit("public_mutate")
 def ticket_feedback(request, ticket):
+    item = get_request(ticket)
+    if "fits" in request.POST:
+        value = request.POST["fits"]
+        if value in ("yes", "no"):
+            ClosetRequest.objects.filter(pk=item.pk, status="received", fits=None).update(fits=value == "yes")
+        return redirect("closet_ticket", ticket=ticket)
     answer = request.POST.get("answer", "")
-    if answer in FollowUp.Answer.values and closet.answer_follow_up(get_request(ticket), answer):
+    if answer in FollowUp.Answer.values and closet.answer_follow_up(item, answer):
         messages.success(request, "Cảm ơn bạn đã chia sẻ. Câu trả lời chỉ được tính gộp.")
     return redirect("closet_ticket", ticket=ticket)
 
@@ -520,7 +530,7 @@ def desk_receive(request):
 def desk_collect(request):
     result = closet.collect(request.POST.get("code", ""), request.user)
     messages.info(request, {True: "Đã trao áo. Mã này không dùng lại được.", False: "Mã đã dùng hoặc hết hạn giữ.",
-                            None: "Không tìm thấy mã."}[result])
+                            "early": "Chưa đến giờ bắt đầu ca. Mã vẫn còn hiệu lực.", None: "Không tìm thấy mã."}[result])
     return redirect("closet_desk")
 
 

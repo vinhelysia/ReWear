@@ -131,7 +131,8 @@ export function Board({ board }) {
 function Impact({ board }) {
   const follow = board.followUp;
   return <section className="panel"><h2>Kết quả đến lúc này</h2>
-    {board.fit ? <p className="big">{board.fit}</p> : <p>Chưa có bạn nào đăng ký.</p>}
+    {board.handover ? <p className="big">{board.handover}</p> : <p>Chưa có bạn nào đăng ký.</p>}
+    {board.totals.received > 0 && <p>{board.fit}</p>}
     <p>{board.given} món đã được trao.{follow.answered ? " " + follow.worn + " trong " + follow.answered + " bạn đã trả lời là đã mặc đi phỏng vấn." : ""}</p></section>;
 }
 
@@ -350,7 +351,7 @@ export function Closet() {
           <div><strong key={board.totals.held}>{board.totals.held}</strong>Chờ thử</div>
           <div><strong key={board.totals.received}>{board.totals.received}</strong>Đã nhận</div>
         </div>
-        <p>{board.fit}</p>
+        <p>{board.handover}</p>
       </> : <p>Đang chờ nạp kịch bản tại bàn tủ áo.</p>}
     </section>
     {board.registered > 0 && <Board board={board}/>}
@@ -403,6 +404,8 @@ export function ClosetNeed() {
         <input type="hidden" name="request_id" value={state.requestId}/>
         <label>Tên của bạn <span className="label-note">(không hiện trên bảng công khai)</span>
           <input name="display_name" required maxLength="60" autoComplete="name"/></label>
+        {state.emailEnabled && <label>Nhận email khi có áo và nhắc trước ca (tùy chọn)
+          <input type="email" name="email" autoComplete="email" maxLength="254"/></label>}
         <label>Món cần<select name="kind" value={kind} onChange={event => setKind(event.target.value)}><Choices options={state.kinds}/></select></label>
         <label>Cỡ (ví dụ M, L hoặc 40)<input name="size" value={size} onChange={e => setSize(e.target.value)} required maxLength="10" autoCapitalize="characters"/></label>
         <SizePills current={size} onPick={setSize}/>
@@ -487,7 +490,7 @@ export function ClosetTicket() {
           <p>Chưa cần đến trường. Khi có áo, mã nhận và địa điểm sẽ hiện trên phiếu này.</p>}
       </>}
       {ticket.status === "held" && <><p><Icon name="pin" size={18}/> {ticket.location}</p>
-        <p><Icon name="clock" size={18}/> Giữ áo đến <strong>{ticket.until}</strong></p>
+        <p><Icon name="clock" size={18}/> Nhận áo từ <strong>{ticket.starts}</strong> đến <strong>{ticket.until}</strong></p>
         <div className="coupon">
           {ticket.codeQr && <div className="qr ticket-qr" dangerouslySetInnerHTML={{ __html: ticket.codeQr }}/>}
           <div><small>Mã nhận áo</small><output>{ticket.code}</output>
@@ -520,6 +523,8 @@ export function ClosetTicket() {
       <details className="cancel-ticket"><summary>Không cần áo nữa? Hủy phiếu</summary>
         <p>Hủy phiếu sẽ xóa lượt chờ và trả lại áo nếu đang giữ. Thao tác này không thể hoàn tác.</p>
         <Form action={base + "huy/"}><button className="muted">Xác nhận hủy phiếu</button></Form></details></>}
+    {ticket.status === "received" && !ticket.fitAnswered && <section className="panel"><h2>Áo có vừa với bạn không?</h2>
+      <Form action={base + "phan-hoi/"}><button name="fits" value="yes">Áo vừa</button> <button name="fits" value="no">Áo chưa vừa</button></Form></section>}
     {ticket.status === "received" && !ticket.answered && <section className="panel"><h2>Bạn đã mặc chiếc áo đó đi phỏng vấn chưa?</h2>
       <p className="hint">Không bắt buộc. Câu trả lời chỉ được tính gộp.</p>
       <Form action={base + "phan-hoi/"}>{state.followUps.map(([value, text]) =>
