@@ -1,5 +1,6 @@
 import uuid
 from functools import wraps
+from urllib.parse import quote
 
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -17,6 +18,7 @@ from . import flows
 from .forms import DonationForm, NeedForm, ReasonForm, RegisterForm, ScheduleForm
 from .frontend import page
 from .models import Distribution, Donation, LifecycleEvent, Match, Need, Notification, Profile
+from .throttle import rate_limit
 
 KIND_LABELS = {
     "donation_submitted": "Gửi quyên góp", "donation_verified": "Duyệt quyên góp", "donation_rejected": "Từ chối quyên góp",
@@ -26,9 +28,31 @@ KIND_LABELS = {
     "handed_over": "Bàn giao", "need_fulfilled": "Nhu cầu đã đủ",
 }
 
+FIELD_LABELS = {
+    "display_name": "Tên",
+    "kind": "Món đồ",
+    "category": "Loại",
+    "size": "Cỡ",
+    "quantity": "Số lượng",
+    "shifts": "Ca nhận đồ",
+    "reason": "Lý do",
+    "when": "Thời điểm",
+    "location": "Điểm nhận",
+    "starts_at": "Giờ bắt đầu",
+    "ends_at": "Giờ kết thúc",
+    "full_name": "Họ và tên",
+    "username": "Tên đăng nhập",
+    "password2": "Mật khẩu",
+}
+
 
 def errors_of(form):
-    return " ".join(str(error) for errors in form.errors.values() for error in errors) or "Dữ liệu chưa hợp lệ."
+    parts = []
+    for field, errors in form.errors.items():
+        label = FIELD_LABELS.get(field)
+        for error in errors:
+            parts.append(f"{label}: {error}" if label else str(error))
+    return " ".join(parts) or "Dữ liệu chưa hợp lệ."
 
 
 def home_for(user):
@@ -45,7 +69,7 @@ def role_required(role):
         def inner(request, *args, **kwargs):
             user = request.user
             if not user.is_authenticated:
-                return redirect(f"{reverse('login')}?next={request.path}")
+                return redirect(f"{reverse('login')}?next={quote(request.get_full_path(), safe='/')}")
             if role == "staff":
                 allowed = user.is_staff
             else:
@@ -59,6 +83,7 @@ def role_required(role):
     return decorate
 
 
+@rate_limit("auth")
 def sign_in(request):
     if request.user.is_authenticated:
         return redirect(home_for(request.user))
@@ -74,6 +99,7 @@ def sign_in(request):
     return page(request, "login", "Đăng nhập", next=request.GET.get("next", ""))
 
 
+@rate_limit("auth")
 def register(request):
     if request.user.is_authenticated:
         return redirect(home_for(request.user))

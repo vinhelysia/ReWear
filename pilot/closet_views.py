@@ -1,9 +1,12 @@
+import os
 import re
 import uuid
 
 import segno
 from django import forms
+from django.conf import settings
 from django.contrib import messages
+from django.core.management.base import CommandError
 from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect
@@ -16,7 +19,10 @@ from . import closet
 from .flow_views import errors_of, role_required
 from .flows import normalize_size
 from .frontend import page
+from .management.commands.reset_closet_demo import wipe_demo
+from .management.commands.seed_closet_demo import seed_demo
 from .models import Bag, BagLine, BagWatch, Category, ClosetRequest, FollowUp, Shift
+from .throttle import rate_limit
 
 SIZE_RE = re.compile(r"^[A-Z0-9][A-Z0-9 ./-]{0,9}$")
 local = timezone.localtime
@@ -51,6 +57,14 @@ class ChangeForm(forms.Form):
     kind = forms.ChoiceField(choices=Category.choices, required=False)
 
 
+class TicketShiftsForm(forms.Form):
+    shifts = forms.ModelMultipleChoiceField(queryset=Shift.objects.none())
+
+    def __init__(self, *args, demo=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["shifts"].queryset = closet.open_shifts(demo=demo)
+
+
 class ShiftForm(forms.Form):
     starts_at = forms.DateTimeField(input_formats=["%Y-%m-%dT%H:%M"])
     ends_at = forms.DateTimeField(input_formats=["%Y-%m-%dT%H:%M"])
@@ -67,26 +81,82 @@ class ShiftForm(forms.Form):
 def parse_lines(post, allow_zero):
     """Read kind[]/size[]/qty[] rows into merged (kind, size, quantity) tuples."""
     merged = {}
-    for kind, size, quantity in zip(post.getlist("kind"), post.getlist("size"), post.getlist("qty")):
+    columns = [post.getlist(key) for key in ("kind", "size", "qty")]
+    if len({len(column) for column in columns}) != 1:
+        raise forms.ValidationError("Mỗi dòng cần có loại, cỡ và số lượng.")
+    for kind, size, quantity in zip(*columns):
         if not size.strip() and not quantity.strip():
             continue
-        if kind not in Category.values or not quantity.strip().isdigit() or not 0 <= int(quantity) <= 999:
+        if kind not in Category.values or not re.fullmatch(r"[0-9]{1,3}", quantity.strip()):
             raise forms.ValidationError("Số lượng từ 0 đến 999.")
         key = (kind, clean_size(size))
         merged[key] = merged.get(key, 0) + int(quantity)
+        if merged[key] > 999:
+            raise forms.ValidationError("Tổng số lượng mỗi loại và cỡ không được vượt quá 999.")
     lines = [(kind, size, quantity) for (kind, size), quantity in merged.items() if quantity or allow_zero]
     if not lines:
         raise forms.ValidationError("Nhập ít nhất một dòng có số lượng.")
     return lines
 
 
-def request_data(item):
-    data = {"ticket": str(item.ticket), "name": item.display_name, "status": item.status, "label": item.get_status_display(),
+def qr_svg(link, title="Mã QR"):
+    return segno.make(link, error="m").svg_inline(scale=5, border=2, dark="#146449", title=title)
+
+
+def remember_session_item(request, key, value):
+    items = [entry for entry in request.session.get(key, []) if entry != value]
+    items.insert(0, value)
+    request.session[key] = items[:8]
+
+
+def saved_closet_links(request):
+    """Return session-remembered tickets and bags for this browser without exposing names."""
+    ticket_ids = request.session.get("closet_tickets", [])
+    bag_tokens = request.session.get("closet_bags", [])
+    tickets = []
+    if ticket_ids:
+        by_ticket = {str(r.ticket): r for r in ClosetRequest.objects.select_related("shift").filter(ticket__in=ticket_ids)}
+        for tid in ticket_ids:
+            r = by_ticket.get(tid)
+            if not r:
+                continue
+            tickets.append({
+                "ticket": str(r.ticket),
+                "item": closet.label(r.kind, r.size),
+                "status": r.status,
+                "label": r.get_status_display(),
+                "until": local(r.hold_expires_at).strftime("%H:%M %d/%m") if r.hold_expires_at else None,
+            })
+    bags = []
+    if bag_tokens:
+        by_bag = {str(b.token): b for b in Bag.objects.prefetch_related("lines").filter(token__in=bag_tokens)}
+        for tok in bag_tokens:
+            b = by_bag.get(tok)
+            if not b:
+                continue
+            lines = list(b.lines.all())
+            bags.append({
+                "token": str(b.token),
+                "received": b.received_at is not None,
+                "declared": sum(line.declared for line in lines),
+                "counted": sum(line.received for line in lines),
+            })
+    return {"tickets": tickets, "bags": bags}
+
+
+def request_data(item, request=None):
+    has_open = item.shifts.filter(ends_at__gt=timezone.now()).exists() if item.status == ClosetRequest.Status.WAITING else True
+    data = {"demo": item.demo, "ticket": str(item.ticket), "name": item.display_name, "status": item.status, "label": item.get_status_display(),
             "item": closet.label(item.kind, item.size), "kind": item.kind, "size": item.size, "swaps": item.swaps,
             "position": closet.queue_position(item), "code": item.code if item.status == ClosetRequest.Status.HELD else None,
             "until": local(item.hold_expires_at).strftime("%H:%M %d/%m") if item.hold_expires_at else None,
             "location": item.shift.location if item.shift else None,
-            "answered": hasattr(item, "follow_up")}
+            "hasOpenShift": has_open,
+            "answered": item.status == ClosetRequest.Status.RECEIVED and hasattr(item, "follow_up")}
+    if request is not None and item.status == ClosetRequest.Status.HELD and item.code:
+        pickup_link = request.build_absolute_uri(f"{reverse('closet_desk')}?code={item.code}")
+        data["pickupLink"] = pickup_link
+        data["codeQr"] = qr_svg(pickup_link, "Mã QR nhận áo")
     return data
 
 
@@ -103,7 +173,7 @@ def bag_data(bag, board):
     items = bag.items.all()
     received = sum(line.received for line in lines)
     return {
-        "token": str(bag.token), "received": bag.received_at is not None,
+        "token": str(bag.token), "demo": bag.demo, "received": bag.received_at is not None,
         "lines": [{"label": closet.label(line.kind, line.size), "declared": line.declared, "received": line.received} for line in lines],
         "declared": sum(line.declared for line in lines), "counted": received,
         "given": sum(1 for item in items if item.status == "given"),
@@ -119,19 +189,29 @@ def kinds():
 
 # -- public ---------------------------------------------------------------
 
+def public_board(request):
+    demo = request.GET.get("demo") == "1"
+    if demo and not demo_allowed():
+        raise Http404
+    return closet.board(demo=demo)
+
+
 @never_cache
 @require_GET
 def home(request):
-    return page(request, "closet", "Tủ áo phỏng vấn", board=closet.board())
+    board = public_board(request)
+    return page(request, "closet", "Tủ áo phỏng vấn", board=board,
+                saved=None if board["demo"] else saved_closet_links(request))
 
 
 @never_cache
 @require_GET
 def board_json(request):
-    return JsonResponse(closet.board())
+    return JsonResponse(public_board(request))
 
 
 @never_cache
+@rate_limit("public_create")
 def need(request):
     if request.method == "POST":
         form = NeedForm(request.POST)
@@ -140,33 +220,47 @@ def need(request):
             return redirect("closet_need")
         data = form.cleaned_data
         item, _ = closet.submit_request(data["request_id"], data["display_name"].strip(), data["kind"], data["size"], data["shifts"])
+        remember_session_item(request, "closet_tickets", str(item.ticket))
         return redirect("closet_ticket", ticket=item.ticket)
     shifts = [{"id": shift.id, "label": str(shift)} for shift in closet.open_shifts()]
-    return page(request, "closet_need", "Tôi cần áo", requestId=str(uuid.uuid4()), kinds=kinds(), shifts=shifts)
+    return page(request, "closet_need", "Tôi cần áo", requestId=str(uuid.uuid4()), kinds=kinds(), shifts=shifts,
+                saved=saved_closet_links(request))
+
+
+def current_ticket(ticket):
+    item = get_request(ticket)
+    if closet.sweep(demo=item.demo):
+        item = get_request(ticket)
+    shifts = [{"id": shift.id, "label": str(shift)} for shift in closet.open_shifts(demo=item.demo)]
+    return item, shifts
 
 
 @never_cache
 @require_GET
 def ticket(request, ticket):
-    closet.sweep()
-    item = get_request(ticket)
-    return page(request, "closet_ticket", "Phiếu của tôi", ticket=request_data(item), kinds=kinds(),
-                followUps=[list(choice) for choice in FollowUp.Answer.choices])
+    item, shifts = current_ticket(ticket)
+    if not request.user.is_staff and not item.demo:
+        remember_session_item(request, "closet_tickets", str(item.ticket))
+    return page(request, "closet_ticket", "Phiếu của tôi", ticket=request_data(item, request), kinds=kinds(),
+                openShifts=shifts, followUps=[list(choice) for choice in FollowUp.Answer.choices])
 
 
 @never_cache
 @require_GET
 def ticket_json(request, ticket):
-    closet.sweep()
-    return JsonResponse(request_data(get_request(ticket)))
+    item, shifts = current_ticket(ticket)
+    return JsonResponse({**request_data(item, request), "openShifts": shifts})
 
 
 @require_POST
+@rate_limit("public_mutate")
 def ticket_change(request, ticket):
     item = get_request(ticket)
     form = ChangeForm(request.POST)
     if not form.is_valid():
         messages.error(request, errors_of(form))
+    elif (form.cleaned_data["kind"] or item.kind, form.cleaned_data["size"]) == (item.kind, item.size):
+        messages.info(request, "Phiếu đã ở cỡ này rồi; mã nhận áo của bạn vẫn giữ nguyên.")
     elif closet.swap(item.pk, form.cleaned_data["size"], form.cleaned_data["kind"] or None):
         messages.info(request, "Đã đổi cỡ. Bạn giữ nguyên thứ tự chờ.")
     else:
@@ -175,12 +269,28 @@ def ticket_change(request, ticket):
 
 
 @require_POST
+@rate_limit("public_mutate")
+def ticket_shifts(request, ticket):
+    item = get_request(ticket)
+    form = TicketShiftsForm(request.POST, demo=item.demo)
+    if not form.is_valid():
+        messages.error(request, errors_of(form))
+    elif closet.update_shifts(item.pk, form.cleaned_data["shifts"]):
+        messages.success(request, "Đã cập nhật ca ghé. Thứ tự chờ của bạn vẫn giữ nguyên.")
+    else:
+        messages.info(request, "Phiếu này không còn đổi ca được.")
+    return redirect("closet_ticket", ticket=ticket)
+
+
+@require_POST
+@rate_limit("public_mutate")
 def ticket_cancel(request, ticket):
     messages.info(request, "Đã hủy phiếu." if closet.cancel(get_request(ticket).pk) else "Phiếu này không còn hủy được.")
     return redirect("closet_ticket", ticket=ticket)
 
 
 @require_POST
+@rate_limit("public_mutate")
 def ticket_feedback(request, ticket):
     answer = request.POST.get("answer", "")
     if answer in FollowUp.Answer.values and closet.answer_follow_up(get_request(ticket), answer):
@@ -189,6 +299,7 @@ def ticket_feedback(request, ticket):
 
 
 @never_cache
+@rate_limit("public_create")
 def give(request):
     if request.method == "POST":
         try:
@@ -204,18 +315,19 @@ def give(request):
                 kind, _, size = value.partition(":")
                 if kind in Category.values and SIZE_RE.match(size):
                     BagWatch.objects.get_or_create(bag=bag, kind=kind, size=size)
+        remember_session_item(request, "closet_bags", str(bag.token))
         return redirect("closet_bag", token=bag.token)
-    return page(request, "closet_give", "Tôi có áo", board=closet.board(), kinds=kinds())
+    return page(request, "closet_give", "Tôi có áo", board=closet.board(), kinds=kinds(), saved=saved_closet_links(request))
 
 
 def qr_for(request, bag):
     link = request.build_absolute_uri(reverse("closet_bag", args=[bag.token]))
-    return {"link": link, "svg": segno.make(link, error="m").svg_inline(scale=5, border=2, dark="#146449", title="Mã QR của túi")}
+    return {"link": link, "svg": qr_svg(link, "Mã QR của túi")}
 
 
 def get_bag(token):
     try:
-        return Bag.objects.prefetch_related("lines", "watches", "items").get(token=token)
+        return Bag.objects.prefetch_related("lines", "watches").get(token=token)
     except Bag.DoesNotExist:
         raise Http404
 
@@ -224,17 +336,21 @@ def get_bag(token):
 @require_GET
 def bag(request, token):
     item = get_bag(token)
-    board = closet.board()
+    if not request.user.is_staff and not item.demo:
+        remember_session_item(request, "closet_bags", str(item.token))
+    board = closet.board(demo=item.demo)
     return page(request, "closet_bag", "Túi của tôi", bag=bag_data(item, board), qr=qr_for(request, item), board=board, kinds=kinds())
 
 
 @never_cache
 @require_GET
 def bag_json(request, token):
-    return JsonResponse({**bag_data(get_bag(token), closet.board())})
+    item = get_bag(token)
+    return JsonResponse(bag_data(item, closet.board(demo=item.demo)))
 
 
 @require_POST
+@rate_limit("public_mutate")
 def bag_watch(request, token):
     item = get_bag(token)
     form = ChangeForm(request.POST)
@@ -247,6 +363,7 @@ def bag_watch(request, token):
 
 
 @require_POST
+@rate_limit("public_mutate")
 def bag_unwatch(request, token, pk):
     BagWatch.objects.filter(bag__token=token, pk=pk).delete()
     return redirect("closet_bag", token=token)
@@ -254,32 +371,87 @@ def bag_unwatch(request, token, pk):
 
 # -- volunteer desk (is_staff) ---------------------------------------------
 
+def demo_allowed():
+    return not settings.ON_RENDER or os.getenv("ALLOW_DEMO_DATA") == "1"
+
+
+def demo_status(request):
+    if not demo_allowed():
+        return {"enabled": False}
+    judge = ClosetRequest.objects.filter(demo=True).order_by("created", "id").first()
+    bag_obj = Bag.objects.filter(demo=True).order_by("-created").first()
+    board_url = request.build_absolute_uri(reverse("closet") + "?demo=1")
+    judge_url = request.build_absolute_uri(reverse("closet_ticket", args=[judge.ticket])) if judge else None
+    bag_url = request.build_absolute_uri(reverse("closet_bag", args=[bag_obj.token])) if bag_obj else None
+    return {
+        "enabled": True,
+        "active": bool(judge or bag_obj),
+        "board": {"label": "Bảng nhu cầu trực tiếp (Máy chiếu)", "url": board_url, "qr": qr_svg(board_url, "QR bảng trực tiếp")},
+        "judge": {"label": f"Phiếu SV #1 ({judge.display_name})", "url": judge_url, "status": judge.get_status_display(),
+                  "code": judge.code, "qr": qr_svg(judge_url, "QR phiếu giám khảo")} if judge else None,
+        "bag": {"label": "Túi tặng đồ (3 M + 5 L)", "url": bag_url, "received": bag_obj.received_at is not None,
+                "token": str(bag_obj.token), "qr": qr_svg(bag_url, "QR túi tặng đồ")} if bag_obj else None,
+    }
+
+
+def desk_payload(request):
+    board = closet.board()
+    holds = ClosetRequest.objects.filter(status="held").select_related("shift").order_by("hold_expires_at", "created")
+    waiting = ClosetRequest.objects.filter(status="waiting")
+    pending = Bag.objects.filter(received_at__isnull=True).prefetch_related("lines").order_by("created")
+    now = timezone.now()
+    return {
+        "board": board,
+        "waitingCount": waiting.count(),
+        "holds": [{**request_data(item), "code": item.code} for item in holds],
+        "waiting": [{"demo": item.demo, "name": item.display_name, "item": closet.label(item.kind, item.size), "since": local(item.created).strftime("%H:%M %d/%m")}
+                    for item in waiting[:40]],
+        "pending": [{"token": str(bag.token), "donor": bag.donor_name or "Không ghi tên",
+                     "lines": [{"kind": line.kind, "size": line.size, "declared": line.declared} for line in bag.lines.all()]}
+                    for bag in pending],
+        "shifts": [{"id": shift.id, "label": str(shift), "active": shift.starts_at <= now}
+                   for shift in Shift.objects.filter(ends_at__gt=now)],
+        "demo": demo_status(request),
+    }
+
+
 @never_cache
 @require_GET
 @role_required("staff")
 def desk(request):
     closet.sweep()
-    board = closet.board()
-    holds = ClosetRequest.objects.filter(status="held").select_related("shift").order_by("hold_expires_at", "created")
-    waiting = ClosetRequest.objects.filter(status="waiting")[:40]
-    pending = Bag.objects.filter(received_at__isnull=True).prefetch_related("lines").order_by("created")
+    closet.sweep(demo=True)
     code = request.GET.get("code", "").strip().upper()
     found = ClosetRequest.objects.select_related("shift").filter(code=code).first() if code else None
     if code and not found:
         messages.error(request, "Không tìm thấy mã hoặc mã đã dùng.")
-    now = timezone.now()
+    bag_param = request.GET.get("bag", "").strip()
+    selected_bag = ""
+    if bag_param:
+        try:
+            bag_uuid = uuid.UUID(bag_param)
+        except ValueError:
+            bag_uuid = None
+        target_bag = Bag.objects.filter(token=bag_uuid).first() if bag_uuid else None
+        if not target_bag:
+            messages.error(request, "Không tìm thấy túi.")
+        elif target_bag.received_at is not None:
+            messages.info(request, "Túi này đã được kiểm đếm trước đó.")
+        else:
+            selected_bag = str(target_bag.token)
     return page(
-        request, "closet_desk", "Bàn tủ áo", board=board, kinds=kinds(),
+        request, "closet_desk", "Bàn tủ áo", kinds=kinds(),
         found={**request_data(found), "code": found.code} if found else None,
-        holds=[{**request_data(item), "code": item.code} for item in holds],
-        waiting=[{"name": item.display_name, "item": closet.label(item.kind, item.size), "since": local(item.created).strftime("%H:%M %d/%m")}
-                 for item in waiting],
-        pending=[{"token": str(bag.token), "donor": bag.donor_name or "Không ghi tên",
-                  "lines": [{"kind": line.kind, "size": line.size, "declared": line.declared} for line in bag.lines.all()]}
-                 for bag in pending],
-        shifts=[{"id": shift.id, "label": str(shift), "active": shift.starts_at <= now}
-                for shift in Shift.objects.filter(ends_at__gt=now)],
+        selectedBag=selected_bag, **desk_payload(request),
     )
+
+
+@never_cache
+@require_GET
+@role_required("staff")
+def desk_json(request):
+    closet.sweep(demo=True)
+    return JsonResponse(desk_payload(request))
 
 
 def staff_post(view):
@@ -289,6 +461,32 @@ def staff_post(view):
         return view(request, *args, **kwargs)
     inner.__name__ = view.__name__
     return inner
+
+
+@staff_post
+def desk_demo_seed(request):
+    if not demo_allowed():
+        raise Http404
+    try:
+        seed_demo()
+    except CommandError as error:
+        messages.error(request, str(error))
+        return redirect("closet_desk")
+    messages.success(request, "Đã nạp kịch bản Demo 3 phút (5 sinh viên chờ áo M + 1 túi 3M/5L).")
+    return redirect("closet_desk")
+
+
+@staff_post
+def desk_demo_reset(request):
+    if not demo_allowed():
+        raise Http404
+    try:
+        wipe_demo()
+    except CommandError as error:
+        messages.error(request, str(error))
+        return redirect("closet_desk")
+    messages.info(request, "Đã xóa toàn bộ dữ liệu Demo.")
+    return redirect("closet_desk")
 
 
 @staff_post
@@ -302,7 +500,10 @@ def desk_receive(request):
         messages.error(request, error.messages[0])
         return redirect("closet_desk")
     if token:
-        item = Bag.objects.filter(token=token).first()
+        try:
+            item = Bag.objects.filter(token=uuid.UUID(token)).first()
+        except ValueError:
+            raise Http404
         if not item:
             raise Http404
     else:
@@ -331,9 +532,12 @@ def desk_change(request):
         messages.error(request, "Không tìm thấy mã.")
     elif not form.is_valid():
         messages.error(request, errors_of(form))
+    elif (form.cleaned_data["kind"] or item.kind, form.cleaned_data["size"]) == (item.kind, item.size):
+        messages.info(request, "Phiếu đã ở cỡ này rồi; mã nhận áo vẫn giữ nguyên.")
+    elif closet.swap(item.pk, form.cleaned_data["size"], form.cleaned_data["kind"] or None, expected_code=item.code):
+        messages.info(request, "Đã đổi cỡ. Áo vừa thử được trả về kho để ghép lại.")
     else:
-        closet.swap(item.pk, form.cleaned_data["size"], form.cleaned_data["kind"] or None)
-        messages.info(request, "Đã đổi cỡ. Áo vừa thử được dành cho bạn tiếp theo.")
+        messages.error(request, "Mã đã thay đổi hoặc hết hạn. Vui lòng tra lại phiếu.")
     return redirect("closet_desk")
 
 
@@ -351,7 +555,9 @@ def desk_shift(request):
 
 @staff_post
 def desk_shift_close(request, pk):
-    if Shift.objects.filter(pk=pk, ends_at__gt=timezone.now()).update(ends_at=timezone.now()):
-        closet.sweep()
-        messages.info(request, "Đã đóng ca. Áo chưa nhận được trả về kho.")
+    shift = Shift.objects.filter(pk=pk, ends_at__gt=timezone.now())
+    demo = shift.values_list("demo", flat=True).first()
+    if demo is not None and shift.update(ends_at=timezone.now()):
+        closet.sweep(demo=demo)
+        messages.info(request, "Đã đóng ca. Áo chưa nhận được trả về kho để ghép lại.")
     return redirect("closet_desk")

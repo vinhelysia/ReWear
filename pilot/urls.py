@@ -5,6 +5,7 @@ from . import closet_views as closet, flow_views as flow, views
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("dung-thu/", views.walkthrough, name="walkthrough"),
     path("giu/<int:pk>/", views.reserve, name="reserve"),
     path("phieu/<str:code>/", views.ticket, name="ticket"),
     path("phieu/<str:code>/huy/", views.cancel, name="cancel"),
@@ -36,6 +37,7 @@ urlpatterns = [
     path("tu-ao/phieu/<uuid:ticket>/", closet.ticket, name="closet_ticket"),
     path("tu-ao/phieu/<uuid:ticket>/trang-thai.json", closet.ticket_json, name="closet_ticket_json"),
     path("tu-ao/phieu/<uuid:ticket>/doi-co/", closet.ticket_change, name="closet_ticket_change"),
+    path("tu-ao/phieu/<uuid:ticket>/chon-ca/", closet.ticket_shifts, name="closet_ticket_shifts"),
     path("tu-ao/phieu/<uuid:ticket>/huy/", closet.ticket_cancel, name="closet_ticket_cancel"),
     path("tu-ao/phieu/<uuid:ticket>/phan-hoi/", closet.ticket_feedback, name="closet_ticket_feedback"),
     path("tu-ao/tang/", closet.give, name="closet_give"),
@@ -44,6 +46,9 @@ urlpatterns = [
     path("tu-ao/tui/<uuid:token>/theo-doi/", closet.bag_watch, name="closet_bag_watch"),
     path("tu-ao/tui/<uuid:token>/theo-doi/<int:pk>/bo/", closet.bag_unwatch, name="closet_bag_unwatch"),
     path("ban-tu-ao/", closet.desk, name="closet_desk"),
+    path("ban-tu-ao/trang-thai.json", closet.desk_json, name="closet_desk_json"),
+    path("ban-tu-ao/demo/nap/", closet.desk_demo_seed, name="closet_demo_seed"),
+    path("ban-tu-ao/demo/xoa/", closet.desk_demo_reset, name="closet_demo_reset"),
     path("ban-tu-ao/nhan-tui/", closet.desk_receive, name="closet_desk_receive"),
     path("ban-tu-ao/trao/", closet.desk_collect, name="closet_desk_collect"),
     path("ban-tu-ao/doi-co/", closet.desk_change, name="closet_desk_change"),

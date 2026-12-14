@@ -4,6 +4,7 @@ from threading import Barrier
 from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import connection, connections
 from django.test import Client, TransactionTestCase
 from django.urls import reverse
@@ -13,6 +14,7 @@ from .models import Reservation, Uniform
 
 class PickupTests(TransactionTestCase):
     def setUp(self):
+        cache.clear()
         self.item = Uniform.objects.create(name="Test shirt", size=145, style="shirt", received=1)
         self.reserve_url = reverse("reserve", args=[self.item.pk])
         self.client.get("/")
@@ -33,7 +35,7 @@ class PickupTests(TransactionTestCase):
         self.assertEqual(other.get(reverse("ticket", args=[booking.code])).status_code, 404)
         self.assertEqual(other.post(reverse("cancel", args=[booking.code])).status_code, 404)
         self.assertRedirects(other.post("/ban-nhan/", {"action": "collect", "code": booking.code}),
-                             "/admin/login/?next=/ban-nhan/", fetch_redirect_response=False)
+                             "/dang-nhap/?next=/ban-nhan/", fetch_redirect_response=False)
         lookup = self.desk.post("/ban-nhan/", {"action": "lookup", "code": booking.code})
         self.assertEqual(lookup.context["state"]["booking"]["status"], "held")
         for _ in range(2):

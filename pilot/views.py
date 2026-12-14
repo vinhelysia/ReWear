@@ -1,7 +1,6 @@
 import uuid
 
 from django.contrib import messages
-from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.shortcuts import get_object_or_404, redirect
@@ -9,8 +8,12 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import Intake, Reservation, Uniform
+from . import closet
+from .closet_views import saved_closet_links
+from .flow_views import role_required
 from .frontend import page, ticket_data
+from .models import Intake, Reservation, Uniform
+from .throttle import rate_limit
 
 
 def inventory():
@@ -22,6 +25,13 @@ def inventory():
 
 @never_cache
 @require_GET
+def walkthrough(request):
+    # Public rehearsal. No inventory sweep or personal ticket links.
+    return page(request, "walkthrough", "Dùng thử tủ áo phỏng vấn", viewer=None, messages=[])
+
+
+@never_cache
+@require_GET
 def home(request):
     if "parent_id" not in request.session:
         request.session["parent_id"] = str(uuid.uuid4())
@@ -29,11 +39,15 @@ def home(request):
     for item in items:
         item["requestId"] = str(uuid.uuid4())
     wallet = Reservation.objects.filter(owner=request.session["parent_id"]).select_related("uniform").order_by("-created")
-    return page(request, "catalog", "Tủ đồng phục", items=items,
-                wallet=[ticket_data(booking) for booking in wallet])
+    # Keep saved tickets current without aggregating the entire demand board.
+    closet.sweep()
+    return page(request, "catalog", "Tủ áo phỏng vấn & đồng phục", items=items,
+                wallet=[ticket_data(booking) for booking in wallet],
+                hasOpenShift=closet.open_shifts().exists(), saved=saved_closet_links(request))
 
 
 @require_POST
+@rate_limit("public_create")
 @transaction.atomic
 def reserve(request, pk):
     owner = request.session.get("parent_id")
@@ -64,6 +78,7 @@ def ticket(request, code):
 
 
 @require_POST
+@rate_limit("public_mutate")
 def cancel(request, code):
     booking = get_object_or_404(Reservation, owner=request.session.get("parent_id"), code=code)
     Reservation.objects.filter(pk=booking.pk, status=Reservation.Status.HELD).update(
@@ -71,7 +86,7 @@ def cancel(request, code):
     return redirect("ticket", code=code)
 
 
-@staff_member_required
+@role_required("staff")
 @never_cache
 def desk(request):
     booking = None

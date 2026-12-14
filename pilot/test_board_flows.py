@@ -5,6 +5,7 @@ from threading import Barrier
 from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import connection, connections
 from django.test import Client, TransactionTestCase
 from django.utils import timezone
@@ -21,6 +22,7 @@ def when(days=2):
 
 class BoardFlowTests(TransactionTestCase):
     def setUp(self):
+        cache.clear()
         self.donor, self.receiver, self.org = Client(), Client(), Client()
         for client, name, role in ((self.donor, "mai", "donor"), (self.receiver, "lan", "receiver")):
             response = client.post("/dang-ky/", {"username": name, "full_name": name.title(), "role": role,

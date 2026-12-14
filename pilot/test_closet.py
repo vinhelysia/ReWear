@@ -6,6 +6,7 @@ from threading import Barrier
 from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection, connections
@@ -19,6 +20,7 @@ from .models import Bag, ClosetItem, ClosetRequest, FollowUp, Shift
 
 class ClosetTests(TransactionTestCase):
     def setUp(self):
+        cache.clear()
         now = timezone.now()
         self.shift = Shift.objects.create(starts_at=now - timedelta(minutes=5), ends_at=now + timedelta(hours=4), location="Phòng CLB")
         self.desk = Client()
@@ -59,7 +61,7 @@ class ClosetTests(TransactionTestCase):
         first.refresh_from_db()
         self.assertEqual(first.status, "received")
         self.assertEqual(self.board()["summary"], "1 bạn đã nhận · 2 bạn có áo chờ thử · 2 bạn còn thiếu áo")
-        self.assertEqual(self.board()["fit"], "1 trong 5 bạn đã nhận được áo đúng cỡ")
+        self.assertEqual(self.board()["fit"], "Đã trao áo cho 1 trong 5 lượt đăng ký")
 
         page = donor.get(f"/tu-ao/tui/{bag.token}/").context["state"]["bag"]
         self.assertEqual((page["counted"], page["given"], page["held"]), (8, 1, 2))
@@ -123,6 +125,70 @@ class ClosetTests(TransactionTestCase):
         self.assertEqual(ClosetRequest.objects.get().status, "waiting")
         self.assertEqual(ClosetItem.objects.get().status, "available")
 
+    def test_board_read_reassigns_expired_hold_without_another_donation(self):
+        self.receive([("shirt", "M", 1)])
+        first = self.ask("An")
+        later = Shift.objects.create(starts_at=timezone.now(), ends_at=self.shift.ends_at + timedelta(hours=1), location="B")
+        second, _ = closet.submit_request(uuid.uuid4(), "Bình", "shirt", "M", [later])
+        Shift.objects.filter(pk=self.shift.pk).update(ends_at=timezone.now())
+        self.assertEqual(self.board()["totals"]["held"], 1)
+        second.refresh_from_db()
+        self.assertEqual((second.item_id, second.shift_id), (first.item_id, later.pk))
+        self.assertNotEqual(second.code, first.code)
+        self.assertFalse(closet.collect(first.code, self.staff))
+
+    def test_expired_code_reassigns_to_later_shift_but_cannot_claim_it(self):
+        self.receive([("shirt", "M", 1)])
+        student = self.ask("An")
+        later = Shift.objects.create(starts_at=timezone.now(), ends_at=self.shift.ends_at + timedelta(hours=1), location="B")
+        student.shifts.add(later)
+        old_code = student.code
+        self.desk.post(f"/ban-tu-ao/ca/{self.shift.pk}/dong/")
+        student.refresh_from_db()
+        self.assertEqual((student.status, student.shift_id), ("held", later.pk))
+        self.assertFalse(closet.swap(student.pk, "XL", expected_code=old_code))
+        self.assertFalse(closet.collect(old_code, self.staff))
+        self.assertTrue(closet.collect(student.code, self.staff))
+
+    def test_mixed_inventory_stays_separate_through_demo_swap_collection_and_reset(self):
+        self.receive([("shirt", "M", 1)])
+        self.desk.post("/ban-tu-ao/demo/nap/")
+        self.assertEqual(self.board()["totals"]["available"], 1)
+        self.assertEqual(self.board()["registered"], 0)
+        self.assertEqual(self.board()["pledgedBags"], 0)
+        self.assertEqual([s["id"] for s in self.board()["shifts"]], [self.shift.pk])
+        self.assertEqual(Client().get("/tu-ao/bang.json?demo=1").json()["totals"]["waiting"], 5)
+        real = self.ask("An")
+        waiting = self.ask("Bình", "L")
+        demo_bag = Bag.objects.get(demo=True)
+        self.receive([("shirt", "M", 3), ("shirt", "L", 5)], str(demo_bag.token))
+        judge = ClosetRequest.objects.filter(demo=True).first()
+        self.assertTrue(closet.swap(judge.pk, "L"))
+        judge.refresh_from_db()
+        self.assertTrue(closet.collect(judge.code, self.staff))
+        judge.refresh_from_db()
+        closet.answer_follow_up(judge, "worn")
+        self.assertEqual(closet.board(demo=True)["followUp"]["worn"], 1)
+        self.assertEqual(self.board()["followUp"]["answered"], 0)
+        self.assertEqual(self.board()["given"], 0)
+        self.assertEqual(self.board()["totals"]["available"], 0)
+        waiting.refresh_from_db()
+        self.assertEqual(waiting.status, "waiting")
+        before = self.board()
+        self.desk.post("/ban-tu-ao/demo/xoa/")
+        self.assertEqual(self.board(), before)
+        self.assertTrue(closet.collect(real.code, self.staff))
+
+    def test_reset_refuses_to_modify_legacy_mixed_records(self):
+        self.receive([("shirt", "M", 1)])
+        student = self.ask("An")
+        Bag.objects.update(demo=True)
+        with self.assertRaises(CommandError):
+            call_command("reset_closet_demo", "--yes")
+        student.refresh_from_db()
+        self.assertEqual(student.status, "held")
+        self.assertIsNotNone(student.item_id)
+
     def test_privacy_validation_and_retry(self):
         key = uuid.uuid4()
         student = self.ask("Nguyễn Văn Bí Mật", key=key)
@@ -171,6 +237,9 @@ class ClosetTests(TransactionTestCase):
         self.assertEqual(self.receive([("shirt", "M", 0)]).status_code, 302)
         self.assertEqual(Bag.objects.count(), 0)
         self.assertEqual(self.receive([("shirt", "M", 1000)]).status_code, 302)
+        self.receive([("shirt", "M", 600), ("shirt", "m", 400)])
+        self.receive([("shirt", "M", "²")])
+        self.desk.post("/ban-tu-ao/nhan-tui/", {"kind": ["shirt", "shirt"], "size": ["M"], "qty": ["1", "2"]})
         self.assertEqual(ClosetItem.objects.count(), 0)
 
     @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
@@ -310,3 +379,114 @@ class SizeNormalizeTests(TransactionTestCase):
         ticket = ClosetRequest.objects.get()
         self.assertEqual((ticket.size, ticket.status), ("170", "held"))
         self.assertEqual(list(ClosetItem.objects.values_list("size", flat=True)), ["170"])
+
+
+class HackathonUpgradeTests(TransactionTestCase):
+    def setUp(self):
+        cache.clear()
+        now = timezone.now()
+        self.shift = Shift.objects.create(starts_at=now - timedelta(minutes=5), ends_at=now + timedelta(hours=4), location="Phòng CLB")
+        self.desk = Client()
+        self.staff = get_user_model().objects.create_user(username="vol", is_staff=True, password="S0-long-test-pass")
+        self.desk.force_login(self.staff)
+
+    def test_pledged_in_transit_counts_on_board_before_intake(self):
+        student_client = Client()
+        for name in ("An", "Bình", "Chi", "Dũng", "Em"):
+            student_client.post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": name, "kind": "shirt",
+                                                "size": "M", "shifts": [self.shift.pk]})
+        donor = Client()
+        donor.post("/tu-ao/tang/", {"donor_name": "Chị Hoa", "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"]})
+        board = Client().get("/tu-ao/bang.json").json()
+        row_m = next(row for row in board["rows"] if (row["kind"], row["size"]) == ("shirt", "M"))
+        self.assertEqual((row_m["missing"], row_m["pledged"], row_m["netMissing"], board["pledgedBags"]), (5, 3, 2, 1))
+        bag = Bag.objects.get()
+        self.desk.post("/ban-tu-ao/nhan-tui/", {"bag": str(bag.token), "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"]})
+        board_after = Client().get("/tu-ao/bang.json").json()
+        row_m_after = next(row for row in board_after["rows"] if (row["kind"], row["size"]) == ("shirt", "M"))
+        self.assertEqual((row_m_after["missing"], row_m_after["pledged"], board_after["pledgedBags"]), (2, 0, 0))
+
+    def test_same_size_swap_is_noop_and_preserves_code(self):
+        closet.receive_bag(Bag.objects.create(donor_name="x"), self.staff, [("shirt", "M", 1)])
+        req, _ = closet.submit_request(uuid.uuid4(), "An", "shirt", "M", [self.shift])
+        original_code = req.code
+        self.assertFalse(closet.swap(req.pk, "m", "shirt"))
+        Client().post(f"/tu-ao/phieu/{req.ticket}/doi-co/", {"size": "M", "kind": "shirt"})
+        req.refresh_from_db()
+        self.assertEqual((req.status, req.code, req.swaps), ("held", original_code, 0))
+
+    def test_ticket_qr_session_recovery_and_bag_deeplink(self):
+        closet.receive_bag(Bag.objects.create(donor_name="x"), self.staff, [("shirt", "M", 1)])
+        student = Client()
+        res = student.post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": "Bí Mật", "kind": "shirt",
+                                            "size": "M", "shifts": [self.shift.pk]}, follow=True)
+        ticket_state = res.context["state"]["ticket"]
+        self.assertIn("<svg", ticket_state["codeQr"])
+        self.assertIn(f"/ban-tu-ao/?code={ticket_state['code']}", ticket_state["pickupLink"])
+
+        donor = Client()
+        donor.post("/tu-ao/tang/", {"donor_name": "Donor Bí Mật", "kind": ["shirt"], "size": ["L"], "qty": ["2"]})
+        bag = Bag.objects.get(donor_name="Donor Bí Mật")
+        student_home = student.get("/tu-ao/").context["state"]["saved"]
+        self.assertEqual(len(student_home["tickets"]), 1)
+        self.assertNotIn("Bí Mật", str(student_home))
+        donor_home = donor.get("/tu-ao/").context["state"]["saved"]
+        self.assertEqual(donor_home["bags"][0]["token"], str(bag.token))
+        self.assertNotIn("Bí Mật", str(donor_home))
+
+        desk_res = self.desk.get(f"/ban-tu-ao/?bag={bag.token}")
+        self.assertEqual(desk_res.context["state"]["selectedBag"], str(bag.token))
+
+    def test_live_desk_json_and_staff_demo_controls(self):
+        from django.test import override_settings
+
+        self.assertEqual(Client().get("/ban-tu-ao/trang-thai.json").status_code, 302)
+        self.assertEqual(Client().post("/ban-tu-ao/demo/nap/").status_code, 302)
+
+        self.desk.post("/ban-tu-ao/demo/nap/")
+        live = self.desk.get("/ban-tu-ao/trang-thai.json").json()
+        self.assertTrue(live["demo"]["enabled"])
+        self.assertTrue(live["demo"]["active"])
+        self.assertEqual(len(live["waiting"]), 5)
+        self.assertEqual(len(live["pending"]), 1)
+        self.assertIn("<svg", live["demo"]["judge"]["qr"])
+        self.assertIn("<svg", live["demo"]["bag"]["qr"])
+
+        self.desk.post("/ban-tu-ao/demo/xoa/")
+        self.assertEqual(ClosetRequest.objects.filter(demo=True).count(), 0)
+
+        with override_settings(ON_RENDER=True):
+            self.assertEqual(self.desk.post("/ban-tu-ao/demo/nap/").status_code, 404)
+            self.assertEqual(Client().get("/tu-ao/bang.json?demo=1").status_code, 404)
+
+    def test_desk_displays_total_even_when_the_preview_is_full(self):
+        ClosetRequest.objects.bulk_create([
+            ClosetRequest(request_id=uuid.uuid4(), display_name=str(i), kind="shirt", size="M")
+            for i in range(41)
+        ])
+        payload = self.desk.get("/ban-tu-ao/trang-thai.json").json()
+        self.assertEqual((payload["waitingCount"], len(payload["waiting"])), (41, 40))
+
+    def test_waiting_student_can_update_ended_shifts(self):
+        ended = Shift.objects.create(starts_at=timezone.now() - timedelta(hours=3), ends_at=timezone.now() - timedelta(hours=1), location="Old")
+        req, _ = closet.submit_request(uuid.uuid4(), "An", "shirt", "M", [ended])
+        closet.receive_bag(Bag.objects.create(donor_name="x"), self.staff, [("shirt", "M", 1)])
+        req.refresh_from_db()
+        self.assertEqual(req.status, "waiting")
+        Client().post(f"/tu-ao/phieu/{req.ticket}/chon-ca/", {"shifts": [self.shift.pk]})
+        req.refresh_from_db()
+        self.assertEqual(req.status, "held")
+
+    def test_rate_limit_blocks_post_burst_with_429(self):
+        from django.test import override_settings
+
+        with override_settings(RATE_LIMITS={"auth": (2, 60), "public_create": (2, 60), "public_mutate": (2, 60)}):
+            c = Client()
+            for _ in range(2):
+                res = c.post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": "A", "kind": "shirt",
+                                             "size": "M", "shifts": [self.shift.pk]})
+                self.assertEqual(res.status_code, 302)
+            blocked = c.post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": "B", "kind": "shirt",
+                                             "size": "M", "shifts": [self.shift.pk]})
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(ClosetRequest.objects.count(), 2)

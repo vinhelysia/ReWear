@@ -12,10 +12,19 @@ if ON_RENDER and not (SECRET_KEY and os.getenv("DATABASE_URL")):
     raise ImproperlyConfigured("Set SECRET_KEY and DATABASE_URL on Render.")
 ALLOWED_HOSTS = [os.environ["RENDER_EXTERNAL_HOSTNAME"]] if ON_RENDER else ["localhost", "127.0.0.1", "[::1]"]
 DATABASES = {"default": dj_database_url.config(default="sqlite:///" + str(BASE_DIR / "local.sqlite3"))}
+if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+    DATABASES["default"]["CONN_MAX_AGE"] = 60
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 if ON_RENDER and DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
     raise ImproperlyConfigured("The pilot requires PostgreSQL on Render.")
 if ON_RENDER:
     DATABASES["default"].setdefault("OPTIONS", {})["sslmode"] = "require"
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+RATE_LIMITS = {
+    "auth": (12, 60),
+    "public_create": (15, 60),
+    "public_mutate": (25, 60),
+}
 ROOT_URLCONF = "pilot.urls"
 WSGI_APPLICATION = "pilot.wsgi.application"
 INSTALLED_APPS = [
@@ -43,5 +52,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if ON_RENDER else None
 SECURE_SSL_REDIRECT = ON_RENDER
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = ON_RENDER
-SECURE_HSTS_SECONDS = 3600 if ON_RENDER else 0
+SECURE_HSTS_SECONDS = 31536000 if ON_RENDER else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = ON_RENDER
+SECURE_HSTS_PRELOAD = ON_RENDER
 SECURE_REFERRER_POLICY = "same-origin"

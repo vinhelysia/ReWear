@@ -1,14 +1,18 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from pilot.models import Bag, ClosetItem, ClosetRequest, Shift
 
 
 def wipe_demo():
-    """Delete only rows flagged demo=True. Real requests that held a demo garment go back to waiting."""
+    """Preserve legacy records from older versions that could mix inventories."""
     with transaction.atomic():
-        ClosetRequest.objects.filter(item__bag__demo=True, demo=False).update(
-            status="waiting", item=None, code=None, shift=None, hold_expires_at=None)
+        if ClosetRequest.objects.filter(
+            Q(demo=False, item__bag__demo=True) | Q(demo=True, item__bag__demo=False)
+            | Q(demo=False, shift__demo=True) | Q(demo=False, shifts__demo=True)
+        ).exists():
+            raise CommandError("Dữ liệu demo cũ liên kết với phiếu hoặc kho thật. Hãy đối soát trước khi xóa.")
         ClosetRequest.objects.filter(demo=True).delete()
         ClosetItem.objects.filter(bag__demo=True).delete()
         Bag.objects.filter(demo=True).delete()

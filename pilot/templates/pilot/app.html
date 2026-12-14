@@ -3,6 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#146449">
+  <meta name="description" content="ReWear — Tủ áo phỏng vấn và trao đổi đồng phục minh bạch theo thời gian thực.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ title }} · ReWear">
+  <meta property="og:description" content="Trước khi xếp đồ vào túi, người tặng biết chiếc áo nào đang có người chờ. Trước khi rời nhà, người nhận biết có một chiếc đúng cỡ đang được giữ cho mình.">
+  <meta property="og:image" content="{% static 'brand/og-card.png' %}">
+  <link rel="icon" type="image/png" href="{% static 'brand/favicon.png' %}">
+  <link rel="apple-touch-icon" href="{% static 'brand/favicon.png' %}">
   <title>{{ title }} · ReWear</title>
   {% for style in styles %}<link rel="stylesheet" href="{% static style %}">{% endfor %}
 </head>

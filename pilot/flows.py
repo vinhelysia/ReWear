@@ -50,34 +50,36 @@ def submit_donation(donor, **fields):
     return donation, created
 
 
-@transaction.atomic
 def submit_need(receiver, **fields):
-    need, created = Need.objects.get_or_create(request_id=fields.pop("request_id"),
-                                               defaults={"receiver": receiver, **fields})
+    with transaction.atomic():
+        need, created = Need.objects.get_or_create(request_id=fields.pop("request_id"),
+                                                   defaults={"receiver": receiver, **fields})
+        if created:
+            record("need_opened", receiver, need=need, quantity=need.quantity)
     if created:
-        record("need_opened", receiver, need=need, quantity=need.quantity)
         run_matching()
     return need, created
 
 
-@transaction.atomic
 def review_donation(donation_id, actor, approve, reason=""):
-    donation = Donation.objects.select_for_update().get(pk=donation_id)
+    with transaction.atomic():
+        donation = Donation.objects.select_for_update().get(pk=donation_id)
+        if approve:
+            changed = _move(Donation, donation.pk, Donation.Status.PENDING, Donation.Status.VERIFIED,
+                            reviewed_by=actor, reviewed_at=timezone.now())
+        else:
+            changed = _move(Donation, donation.pk, Donation.Status.PENDING, Donation.Status.REJECTED,
+                            reviewed_by=actor, reviewed_at=timezone.now(), reject_reason=reason)
+        if not changed:
+            return False
+        if approve:
+            notify(donation.donor, f"Đồ quyên góp ({donation}) đã được kiểm tra và vào kho.")
+            record("donation_verified", actor, donation=donation, quantity=donation.quantity)
+        else:
+            notify(donation.donor, f"Đồ quyên góp ({donation}) chưa nhận được. Lý do: {reason}")
+            record("donation_rejected", actor, donation=donation)
     if approve:
-        changed = _move(Donation, donation.pk, Donation.Status.PENDING, Donation.Status.VERIFIED,
-                        reviewed_by=actor, reviewed_at=timezone.now())
-    else:
-        changed = _move(Donation, donation.pk, Donation.Status.PENDING, Donation.Status.REJECTED,
-                        reviewed_by=actor, reviewed_at=timezone.now(), reject_reason=reason)
-    if not changed:
-        return False
-    if approve:
-        notify(donation.donor, f"Đồ quyên góp ({donation}) đã được kiểm tra và vào kho.")
-        record("donation_verified", actor, donation=donation, quantity=donation.quantity)
         run_matching()
-    else:
-        notify(donation.donor, f"Đồ quyên góp ({donation}) chưa nhận được. Lý do: {reason}")
-        record("donation_rejected", actor, donation=donation)
     return True
 
 
@@ -86,22 +88,29 @@ def run_matching():
     """Rule: same category and size; oldest verified stock to oldest unmet need."""
     donations = list(Donation.objects.select_for_update().filter(status=Donation.Status.VERIFIED).order_by("created", "id"))
     needs = list(Need.objects.select_for_update().exclude(status=Need.Status.FULFILLED).order_by("created", "id"))
+    if not donations or not needs:
+        return []
+    don_used = dict(Match.objects.filter(donation__in=donations, status__in=COMMITTED).values_list("donation_id").annotate(total=Sum("quantity")))
+    need_used = dict(Match.objects.filter(need__in=needs, status__in=COMMITTED).values_list("need_id").annotate(total=Sum("quantity")))
+    refused = set(Match.objects.filter(donation__in=donations, need__in=needs, status__in=REFUSED).values_list("donation_id", "need_id"))
     proposed = []
     for donation in donations:
-        free = donation.quantity - committed(donation)
+        free = donation.quantity - don_used.get(donation.pk, 0)
         for need in needs:
             if free <= 0:
                 break
             if (donation.category, normalize_size(donation.size)) != (need.category, normalize_size(need.size)):
                 continue
-            if Match.objects.filter(donation=donation, need=need, status__in=REFUSED).exists():
+            if (donation.pk, need.pk) in refused:
                 continue
-            qty = min(free, need.quantity - committed(need))
+            used = need_used.get(need.pk, 0)
+            qty = min(free, need.quantity - used)
             if qty <= 0:
                 continue
             match = Match.objects.create(donation=donation, need=need, quantity=qty)
             record("match_proposed", donation=donation, need=need, match=match, quantity=qty)
             free -= qty
+            need_used[need.pk] = used + qty
             proposed.append(match)
     return proposed
 
@@ -116,22 +125,22 @@ def approve_match(match_id, actor):
     return True
 
 
-@transaction.atomic
 def decline_match(match_id, actor):
-    match = Match.objects.select_for_update(of=("self",)).select_related("need", "donation").get(pk=match_id)
-    if not _move(Match, match.pk, Status.PROPOSED, Status.DECLINED):
-        return False
-    record("match_declined", actor, match.donation, match.need, match, match.quantity)
+    with transaction.atomic():
+        match = Match.objects.select_for_update(of=("self",)).select_related("need", "donation").get(pk=match_id)
+        if not _move(Match, match.pk, Status.PROPOSED, Status.DECLINED):
+            return False
+        record("match_declined", actor, match.donation, match.need, match, match.quantity)
     run_matching()
     return True
 
 
-@transaction.atomic
 def respond_match(match_id, receiver, accept):
-    match = Match.objects.select_for_update(of=("self",)).select_related("need", "donation").get(pk=match_id, need__receiver=receiver)
-    if not _move(Match, match.pk, Status.HELD, Status.CONFIRMED if accept else Status.RELEASED):
-        return False
-    record("match_confirmed" if accept else "match_released", receiver, match.donation, match.need, match, match.quantity)
+    with transaction.atomic():
+        match = Match.objects.select_for_update(of=("self",)).select_related("need", "donation").get(pk=match_id, need__receiver=receiver)
+        if not _move(Match, match.pk, Status.HELD, Status.CONFIRMED if accept else Status.RELEASED):
+            return False
+        record("match_confirmed" if accept else "match_released", receiver, match.donation, match.need, match, match.quantity)
     if not accept:
         run_matching()
     return True
@@ -171,42 +180,54 @@ def reschedule(distribution_id, actor, when, location):
     return True
 
 
-@transaction.atomic
 def cancel_distribution(distribution_id, actor):
-    distribution = _scheduled(distribution_id)
-    if not distribution:
-        return False
-    match = distribution.match
-    Distribution.objects.filter(pk=distribution.pk).update(
-        status=Distribution.Status.CANCELLED, handled_by=actor, handled_at=timezone.now())
-    Match.objects.filter(pk=match.pk).update(status=Status.CANCELLED)
-    text = f"Lịch bàn giao {match.quantity} món ({match.donation}) đã bị hủy; đồ được trả về kho."
-    notify(match.need.receiver, text)
-    notify(match.donation.donor, text)
-    record("distribution_cancelled", actor, match.donation, match.need, match, match.quantity)
+    with transaction.atomic():
+        match_id = Distribution.objects.filter(pk=distribution_id).values_list("match_id", flat=True).first()
+        if not match_id:
+            raise Distribution.DoesNotExist
+        Match.objects.select_for_update(of=("self",)).get(pk=match_id)
+        distribution = _scheduled(distribution_id)
+        if not distribution:
+            return False
+        match = distribution.match
+        Distribution.objects.filter(pk=distribution.pk).update(
+            status=Distribution.Status.CANCELLED, handled_by=actor, handled_at=timezone.now())
+        Match.objects.filter(pk=match.pk).update(status=Status.CANCELLED)
+        text = f"Lịch bàn giao {match.quantity} món ({match.donation}) đã bị hủy; đồ được trả về kho."
+        notify(match.need.receiver, text)
+        notify(match.donation.donor, text)
+        record("distribution_cancelled", actor, match.donation, match.need, match, match.quantity)
     run_matching()
     return True
 
 
-@transaction.atomic
 def complete_distribution(distribution_id, actor):
-    distribution = _scheduled(distribution_id)
-    if not distribution:
-        return False
-    match = distribution.match
-    need = Need.objects.select_for_update().get(pk=match.need_id)
-    Distribution.objects.filter(pk=distribution.pk).update(
-        status=Distribution.Status.HANDED_OVER, handled_by=actor, handled_at=timezone.now())
-    Match.objects.filter(pk=match.pk).update(status=Status.COMPLETED)
-    handed = need.matches.filter(status=Status.COMPLETED).aggregate(total=Sum("quantity"))["total"] or 0
-    Need.objects.filter(pk=need.pk).update(
-        status=Need.Status.FULFILLED if handed >= need.quantity else Need.Status.PARTIAL)
-    notify(need.receiver, f"Bạn đã nhận {match.quantity} món ({match.donation}).")
-    notify(match.donation.donor, f"{match.quantity} món bạn quyên góp ({match.donation}) đã đến tay người nhận. Cảm ơn bạn!")
-    record("handed_over", actor, match.donation, need, match, match.quantity)
-    if handed >= need.quantity:
-        record("need_fulfilled", actor, need=need)
-    else:
+    rematch = False
+    with transaction.atomic():
+        ids = Distribution.objects.filter(pk=distribution_id).values_list("match_id", "match__need_id").first()
+        if not ids:
+            raise Distribution.DoesNotExist
+        match_id, need_id = ids
+        need = Need.objects.select_for_update().get(pk=need_id)
+        Match.objects.select_for_update(of=("self",)).get(pk=match_id)
+        distribution = _scheduled(distribution_id)
+        if not distribution:
+            return False
+        match = distribution.match
+        Distribution.objects.filter(pk=distribution.pk).update(
+            status=Distribution.Status.HANDED_OVER, handled_by=actor, handled_at=timezone.now())
+        Match.objects.filter(pk=match.pk).update(status=Status.COMPLETED)
+        handed = need.matches.filter(status=Status.COMPLETED).aggregate(total=Sum("quantity"))["total"] or 0
+        Need.objects.filter(pk=need.pk).update(
+            status=Need.Status.FULFILLED if handed >= need.quantity else Need.Status.PARTIAL)
+        notify(need.receiver, f"Bạn đã nhận {match.quantity} món ({match.donation}).")
+        notify(match.donation.donor, f"{match.quantity} món bạn quyên góp ({match.donation}) đã đến tay người nhận. Cảm ơn bạn!")
+        record("handed_over", actor, match.donation, need, match, match.quantity)
+        if handed >= need.quantity:
+            record("need_fulfilled", actor, need=need)
+        else:
+            rematch = True
+    if rematch:
         run_matching()
     return True
 

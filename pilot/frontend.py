@@ -16,9 +16,21 @@ def viewer(request):
             "unread": user.notifications.filter(read_at__isnull=True).count()}
 
 
+_MANIFEST_CACHE = None
+
+
+def _entry():
+    global _MANIFEST_CACHE
+    if _MANIFEST_CACHE is None or settings.DEBUG:
+        manifest = settings.BASE_DIR / "assets" / "ui" / "manifest.json"
+        if not manifest.exists():
+            raise RuntimeError("Run 'npm run build' to generate assets/ui/manifest.json")
+        _MANIFEST_CACHE = json.loads(manifest.read_text(encoding="utf-8"))
+    return _MANIFEST_CACHE["frontend/main.jsx"]
+
+
 def page(request, screen, title, **data):
-    manifest = settings.BASE_DIR / "assets" / "ui" / "manifest.json"
-    entry = json.loads(manifest.read_text(encoding="utf-8"))["frontend/main.jsx"]
+    entry = _entry()
     return render(request, "pilot/app.html", {
         "title": title,
         "bundle": "ui/" + entry["file"],
