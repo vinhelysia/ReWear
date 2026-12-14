@@ -12,6 +12,8 @@
   <link rel="icon" type="image/png" href="{% static 'brand/favicon.png' %}">
   <link rel="apple-touch-icon" href="{% static 'brand/favicon.png' %}">
   <title>{{ title }} · ReWear</title>
+  {# Opt in before the external stylesheet arrives on a cold navigation. #}
+  <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
   {% for style in styles %}<link rel="stylesheet" href="{% static style %}">{% endfor %}
 </head>
 <body>
