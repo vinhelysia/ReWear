@@ -1,5 +1,7 @@
 import uuid
+from datetime import timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, F, Q
@@ -8,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from . import closet
+from . import closet, uniforms
 from .closet_views import saved_closet_links
 from .flow_views import role_required
 from .frontend import page, ticket_data
@@ -35,15 +37,16 @@ def walkthrough(request):
 def home(request):
     if "parent_id" not in request.session:
         request.session["parent_id"] = str(uuid.uuid4())
+    uniforms.expire_holds()
     # A returned legacy item can still be reserved by its original label.
     stock = inventory().filter(Q(size__in=Uniform.Size.values) | Q(available__gt=0))
     items = list(stock.values("id", "name", "size", "style", "available"))
     for item in items:
         item["requestId"] = str(uuid.uuid4())
-    wallet = Reservation.objects.filter(owner=request.session["parent_id"]).select_related("uniform").order_by("-created")
+    wallet = uniforms.visible_to(request).select_related("uniform").order_by("-created")
     # Keep saved tickets current without aggregating the entire demand board.
     closet.sweep()
-    return page(request, "catalog", "Tủ áo phỏng vấn & đồng phục", items=items,
+    return page(request, "catalog", "Tủ áo phỏng vấn & đồng phục", items=items, holdHours=settings.UNIFORM_HOLD_HOURS,
                 wallet=[ticket_data(booking) for booking in wallet],
                 hasOpenShift=closet.open_shifts().exists(), saved=saved_closet_links(request))
 
@@ -62,27 +65,45 @@ def reserve(request, pk):
         messages.error(request, "Phiên giữ chỗ chưa hợp lệ. Vui lòng thử lại.")
         return redirect("home")
     item = get_object_or_404(Uniform.objects.select_for_update(), pk=pk)
-    previous = Reservation.objects.filter(owner=owner, request_id=request_id).first()
+    uniforms.expire_holds()
+    previous = uniforms.visible_to(request).filter(request_id=request_id).first()
     if previous:
         return redirect("ticket", code=previous.code)
     if inventory().get(pk=item.pk).available < 1:
         messages.error(request, "Chiếc cuối của cỡ này đã có người giữ. Hãy chọn cỡ khác.")
         return redirect("home")
-    booking = Reservation.objects.create(owner=owner, request_id=request_id, uniform=item)
+    booking = Reservation.objects.create(owner=owner, request_id=request_id, uniform=item,
+                                         member=request.user if request.user.is_authenticated else None,
+                                         expires_at=timezone.now() + timedelta(hours=settings.UNIFORM_HOLD_HOURS))
+    return redirect("ticket", code=booking.code)
+
+
+@never_cache
+@require_POST
+@rate_limit("public_mutate")
+def recover(request):
+    uniforms.expire_holds()
+    booking = uniforms.recover_guest(request, request.POST.get("recovery_key", "").strip())
+    if not booking:
+        messages.error(request, "Khóa khôi phục không đúng hoặc phiếu khách đã hết hạn.")
+        return redirect("home")
     return redirect("ticket", code=booking.code)
 
 
 @never_cache
 @require_GET
 def ticket(request, code):
-    booking = get_object_or_404(Reservation.objects.select_related("uniform"), owner=request.session.get("parent_id"), code=code)
-    return page(request, "ticket", "Phiếu nhận đồ", booking=ticket_data(booking))
+    uniforms.expire_holds()
+    booking = get_object_or_404(uniforms.visible_to(request).select_related("uniform"), code=code)
+    return page(request, "ticket", "Phiếu nhận đồ", booking=ticket_data(booking),
+                recoveryKey=uniforms.recovery_key(booking))
 
 
 @require_POST
 @rate_limit("public_mutate")
 def cancel(request, code):
-    booking = get_object_or_404(Reservation, owner=request.session.get("parent_id"), code=code)
+    uniforms.expire_holds()
+    booking = get_object_or_404(uniforms.visible_to(request), code=code)
     Reservation.objects.filter(pk=booking.pk, status=Reservation.Status.HELD).update(
         status=Reservation.Status.RELEASED, handled_at=timezone.now())
     return redirect("ticket", code=code)
@@ -91,6 +112,7 @@ def cancel(request, code):
 @role_required("staff")
 @never_cache
 def desk(request):
+    uniforms.expire_holds()
     booking = None
     if request.method == "POST":
         action = request.POST.get("action")
@@ -121,7 +143,8 @@ def desk(request):
             messages.error(request, "Không tìm thấy mã phiếu.")
         elif action in ("collect", "release"):
             status = Reservation.Status.COLLECTED if action == "collect" else Reservation.Status.RELEASED
-            changed = Reservation.objects.filter(pk=booking.pk, status=Reservation.Status.HELD).update(
+            changed = Reservation.objects.filter(pk=booking.pk, status=Reservation.Status.HELD,
+                                                 expires_at__gt=timezone.now()).update(
                 status=status, handled_by=request.user, handled_at=timezone.now())
             messages.info(request, status.label if changed else "Phiếu đã được xử lý trước đó.")
             return redirect("desk")

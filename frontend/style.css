@@ -262,6 +262,15 @@ input:focus, select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rg
 .columns > *, fieldset { min-width: 0; }
 .row2 { display: grid; gap: 0 .75rem; grid-template-columns: minmax(0, 1fr); }
 .stack input { max-width: 320px; }
+.ticket-recovery, .release-match { margin-block: 1rem; }
+.ticket-recovery summary, .release-match summary { cursor: pointer; color: var(--brand); font-weight: 650; }
+.ticket-recovery input, .handover-check input { font-family: ui-monospace, monospace; }
+.ticket-recovery form, .ticket-recovery label { margin-top: 1rem; }
+.match-ref { margin-block: .4rem; }
+.match-ref strong { font-variant-numeric: tabular-nums; letter-spacing: .04em; color: var(--brand); }
+.handover-check { max-width: 30rem; padding: 1rem; margin-block: 1rem; background: var(--brand-50); border-radius: 12px; }
+.handover-check [role=alert] { margin-block: .5rem; color: var(--amber-700); }
+@media print { .ticket-recovery { display: none !important; } }
 @container (min-width: 415px) {
   .row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 5.7rem auto; }
   .row > :nth-child(1), .row > button { grid-column: auto; }

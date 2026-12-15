@@ -6,14 +6,16 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from pilot import closet
+from pilot import closet, flows, uniforms
 from pilot.models import ClosetRequest
 
 
 class Command(BaseCommand):
-    help = "Release expired holds and email pickup notices. Run every minute."
+    help = "Release expired uniform, organization and closet holds; email closet pickup notices."
 
     def handle(self, *args, **options):
+        uniforms.expire_holds()
+        flows.expire_match_holds()
         closet.sweep()
         if not settings.CLOSET_EMAIL_ENABLED:
             return

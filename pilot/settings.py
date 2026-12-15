@@ -48,6 +48,9 @@ STATICFILES_DIRS = [BASE_DIR / "assets"]
 LANGUAGE_CODE = "vi"
 TIME_ZONE = "Asia/Ho_Chi_Minh"
 USE_TZ = True
+# Clocks start when a uniform is reserved or a proposed match is approved.
+UNIFORM_HOLD_HOURS = 72
+MATCH_HOLD_HOURS = 72
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if ON_RENDER else None
 SECURE_SSL_REDIRECT = ON_RENDER

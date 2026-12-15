@@ -510,12 +510,19 @@ export function ClosetTicket() {
         <button>Cập nhật ca</button></Form> : <p>Hiện chưa có ca nào mở. Quay lại sau nhé.</p>}
     </section>}
     {active && <><section className="panel"><h2><Icon name="swap"/> Đổi cỡ</h2>
-      <p>{ticket.status === "held" ? "Khi đổi, bạn trả lại áo đang giữ. Nếu hết cỡ mới, bạn sẽ chờ tiếp theo thời điểm đăng ký ban đầu." : "Bạn có thể sửa cỡ mà vẫn giữ thời điểm đăng ký ban đầu."}</p>
+      <p>{ticket.status === "held" ? "Nếu chưa giữ được cỡ mới, bạn vẫn giữ áo, mã và ca hiện tại cho đến khi hết hạn." : "Bạn có thể sửa cỡ mà vẫn giữ thời điểm đăng ký ban đầu."}</p>
       <Form action={base + "doi-co/"}><input type="hidden" name="kind" value={ticket.kind}/>
+        {ticket.status === "held" && <input type="hidden" name="current_code" value={ticket.code}/>}
         <label>Cỡ mới<input name="size" value={swapSize} onChange={e => setSwapSize(e.target.value)} required maxLength="10"/></label>
         <SizePills current={swapSize} onPick={setSwapSize}/>
         {sameSize && <p className="hint">Phiếu của bạn đang ở cỡ này.</p>}
-        {targetSize && !sameSize && ticket.status === "held" && <SwapNotice ticket={ticket} size={targetSize}/>}
+        {targetSize && !sameSize && ticket.status === "held" && <>
+          <SwapNotice ticket={ticket} size={targetSize}/>
+          <label className="check" key={ticket.code + ":" + targetSize}>
+            <input type="checkbox" name="wait" value="yes"/>
+            Nếu hết cỡ {targetSize}, tôi đồng ý trả áo cỡ {ticket.size} và chờ cỡ mới.
+          </label>
+        </>}
         <button disabled={!targetSize || sameSize}>Đổi cỡ</button></Form></section>
       <details className="cancel-ticket"><summary>Không cần áo nữa? Hủy phiếu</summary>
         <p>Hủy phiếu sẽ xóa lượt chờ và trả lại áo nếu đang giữ. Thao tác này không thể hoàn tác.</p>
@@ -578,6 +585,7 @@ export function ClosetGive() {
     <div className="columns form-layout give-layout">
       <PackingList board={state.board} rows={rows} setRows={setRows}/>
       <section className="panel"><h2><Icon name="box"/> Túi của bạn</h2><Form>
+        <input type="hidden" name="request_id" value={state.requestId}/>
         <Rows kinds={state.kinds} rows={rows} onChange={setRows}/>
         <label>Tên người tặng <span className="label-note">(không bắt buộc)</span><input name="donor_name" autoComplete="name" maxLength="60"/></label>
         <fieldset className="checks watch-sizes"><legend>Theo dõi cỡ áo <span className="label-note">(tùy chọn)</span></legend>
@@ -666,9 +674,11 @@ export function ClosetDesk() {
         <Form action="/ban-tu-ao/doi-co/"><input type="hidden" name="code" value={state.found.code}/><input type="hidden" name="kind" value={state.found.kind}/>
           <label>Đổi sang cỡ<input name="size" value={deskSwapSize} onChange={e => setDeskSwapSize(e.target.value)} required maxLength="10"/></label>
           <SizePills current={deskSwapSize} onPick={setDeskSwapSize}/>
+          <p className="hint">Tại bàn chỉ đổi khi giữ được cỡ mới. Nếu muốn trả áo để chờ, người nhận chọn trên phiếu riêng.</p>
           <button className="muted">Đổi cỡ</button></Form></div>}
     </section><section className="panel"><h2>Nhận túi đã kiểm đếm</h2>
       <Form action="/ban-tu-ao/nhan-tui/">
+        <input type="hidden" name="request_id" value={state.intakeId}/>
         <label>Túi<select name="bag" value={bag} onChange={event => setBag(event.target.value)}>
           <option value="">Túi mới tại bàn</option>
           {bagGone && <option value={bag} disabled>Túi không còn chờ kiểm đếm</option>}

@@ -190,6 +190,9 @@ function Catalog() {
       <div><h2>Đồng phục truyền khóa</h2><p className="hint">Chọn cỡ bạn thường mặc. Nếu chưa chắc, hãy xem nhãn của bộ đồng phục đang mặc vừa.</p></div>
       <div className="uniform-count" role="status"><strong>{count}</strong> chiếc{size && " cỡ " + size} có thể nhận</div>
     </section>
+    <p className="hint">Mỗi phiếu giữ một chiếc trong {state.holdHours} giờ. {state.viewer
+      ? "Phiếu mới được lưu vào tài khoản của bạn."
+      : "Nếu chưa đăng nhập, hãy lưu khóa khôi phục riêng trên phiếu."}</p>
     <fieldset className="filters"><legend>Cỡ đồng phục</legend>
       {["", ...sizes].map(value => <button key={value} type="button" aria-pressed={size === value}
         onClick={() => choose(value)}>{value || "Còn hàng"}</button>)}
@@ -207,8 +210,18 @@ function Catalog() {
     </article>)}</div>}
     {state.wallet.length > 0 && <section id="phieu" className="panel"><h2>Phiếu đồng phục của tôi</h2>
       <ul>{state.wallet.map(ticket => <li key={ticket.code}>
-        <a href={'/phieu/' + ticket.code + '/'}>{ticket.uniform} · {ticket.label}</a></li>)}</ul>
+        <a href={'/phieu/' + ticket.code + '/'}>{ticket.uniform} · {ticket.label}</a>
+        {ticket.until && <> đến {ticket.until}</>}
+        {ticket.guest && <small> · Phiếu khách trên thiết bị này</small>}</li>)}</ul>
     </section>}
+    <details className="panel ticket-recovery">
+      <summary>Khôi phục phiếu đồng phục của khách</summary>
+      <p className="hint">Dùng khóa riêng đã lưu, không dùng mã nhận tại bàn. Phiếu chỉ mở trên phiên này, không tự gắn vào tài khoản.</p>
+      <Form action="/phieu/khoi-phuc/">
+        <label>Khóa khôi phục<input name="recovery_key" required maxLength="80" autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
+        <button>Mở phiếu khách</button>
+      </Form>
+    </details>
   </>;
 }
 
@@ -217,7 +230,12 @@ function Ticket() {
   return <><a href="/#dong-phuc">← Tủ đồng phục</a><h1>Phiếu nhận đồ</h1>
     <section className="panel ticket"><p>{ticket.label}</p><h2>{ticket.uniform}</h2>
       <p>Mã nhận tại bàn</p><output>{ticket.code}</output>
-      {ticket.status === "held" && <><p>Đưa mã này cho tình nguyện viên khi đến nhận đồ.</p>
+      {ticket.status === "held" && <><p>Đưa mã này tại bàn trước <strong>{ticket.until}</strong>. Hết hạn, đồ sẽ trở về kho.</p>
+        {state.recoveryKey ? <details className="ticket-recovery">
+          <summary>Lưu khóa khôi phục phiếu khách</summary>
+          <p className="hint">Giữ khóa này cho riêng bạn. Ai có khóa đều có thể mở hoặc hủy phiếu còn hạn. Dán khóa vào mục khôi phục ở trang Đồng phục khi đổi máy.</p>
+          <label>Khóa riêng của phiếu<input readOnly value={state.recoveryKey} onFocus={event => event.target.select()}/></label>
+        </details> : <p className="hint">Đã lưu phiếu vào tài khoản. Đăng nhập lại và chọn Đồng phục để xem.</p>}
         <Form action={'/phieu/' + ticket.code + '/huy/'}><button className="muted">Hủy giữ chỗ</button></Form></>}
     </section></>;
 }
@@ -297,10 +315,13 @@ function Needs() {
   return <><Title lead="Cho biết bạn cần gì. Khi có đồ phù hợp đã được kiểm tra, bạn sẽ nhận thông báo.">Nhu cầu của tôi</Title>
     {state.proposals.length > 0 && <section className="panel highlight"><h2>Đồ phù hợp đang giữ cho bạn</h2>
       <ul>{state.proposals.map(match => <li key={match.id}><strong>{match.quantity} món</strong> · {match.donation}
+        <p className="match-ref">Mã đối chiếu: <strong>{match.reference}</strong></p>
+        <p>Xác nhận trước <strong>{match.until}</strong>. Sau hạn này, đồ sẽ được nhường cho người chờ tiếp theo.</p>
         <Form action={"/de-xuat/" + match.id + "/dong-y/"} className="inline"><button>Đồng ý nhận</button></Form>{" "}
         <Form action={"/de-xuat/" + match.id + "/tu-choi/"} className="inline"><button className="muted">Từ chối</button></Form></li>)}</ul></section>}
     {state.upcoming.length > 0 && <section className="panel"><h2>Lịch nhận đồ</h2>
       <ul>{state.upcoming.map(match => <li key={match.id}><strong>{match.quantity} món</strong> · {match.donation}<br/>
+        <p className="match-ref">Mã đối chiếu: <strong>{match.reference}</strong> · Đưa mã này tại bàn.</p>
         {match.distribution ? match.distribution.when + " · " + match.distribution.location : "Đã đồng ý. Tổ chức sẽ báo lịch."}</li>)}</ul></section>}
     <div className="columns"><section className="panel"><h2>Gửi nhu cầu</h2>
       <Form action="/nhu-cau/gui/"><input type="hidden" name="request_id" value={state.requestId}/>
@@ -322,19 +343,39 @@ function Notifications() {
         {item.text}<br/><small>{item.created}</small></li>)}</ul></> : <p>Chưa có thông báo.</p>}</section></>;
 }
 
+function HandoverCheck({ match }) {
+  const [value, setValue] = useState("");
+  const matches = value.trim().toUpperCase() === match.reference;
+  return <Form action={"/to-chuc/giao/" + match.distribution.id + "/xong/"} className="handover-check">
+    <label>Mã đối chiếu từ phiếu người nhận
+      <input name="reference" required autoComplete="off" autoCapitalize="characters" spellCheck={false}
+        value={value} onChange={event => setValue(event.target.value)}/>
+    </label>
+    {value && !matches && <p className="hint" role="alert">Mã chưa khớp. Kiểm tra lại phiếu trước khi trao.</p>}
+    <button disabled={!matches}>Đã bàn giao</button>
+  </Form>;
+}
+
 function MatchActions({ match }) {
   const d = match.distribution;
   if (match.status === "proposed") return <>
     <Form action={"/to-chuc/ghep/" + match.id + "/duyet/"} className="inline"><button>Duyệt và giữ kho</button></Form>{" "}
     <Form action={"/to-chuc/ghep/" + match.id + "/bo/"} className="inline"><button className="muted">Không duyệt</button></Form></>;
-  if (match.status === "held") return <p className="hint">Đang chờ người nhận trả lời.</p>;
+  if (match.status === "held") return <>
+    <p className="hint">Đang chờ người nhận trả lời đến {match.until}.</p>
+    <details className="release-match">
+      <summary>Thu hồi lượt giữ</summary>
+      <p>Trả đồ về kho, báo cho người nhận và kiểm tra người chờ tiếp theo. Chỉ thực hiện khi chưa có phản hồi.</p>
+      <Form action={"/to-chuc/ghep/" + match.id + "/thu-hoi/"}><button className="muted">Xác nhận thu hồi</button></Form>
+    </details>
+  </>;
   const schedule = (action, label, value) => <Form action={action} className="stack">
     <label>Thời điểm<input name="when" type="datetime-local" required defaultValue={value}/></label>
     <label>Điểm nhận<input name="location" required maxLength="120" defaultValue={d ? d.location : ""}/></label>
     <button>{label}</button></Form>;
   if (match.status === "confirmed") return schedule("/to-chuc/ghep/" + match.id + "/lich/", "Lên lịch bàn giao", "");
   if (d) return <>{schedule("/to-chuc/giao/" + d.id + "/doi-lich/", "Đổi lịch", d.whenInput)}
-    <Form action={"/to-chuc/giao/" + d.id + "/xong/"} className="inline"><button>Đã bàn giao</button></Form>{" "}
+    <HandoverCheck match={match}/>
     <Form action={"/to-chuc/giao/" + d.id + "/huy/"} className="inline"><button className="muted">Hủy lịch</button></Form></>;
   return null;
 }
@@ -358,6 +399,7 @@ function Organization() {
       <Form action="/to-chuc/ghep/chay/"><button className="muted">Chạy ghép đôi</button></Form>
       {state.matches.length ? <ul>{state.matches.map(match => <li key={match.id}>
         <strong>{match.quantity} món</strong> · {match.donation} → {match.receiver}<br/>
+        <p className="match-ref">Mã đối chiếu: <strong>{match.reference}</strong></p>
         <span className={"status " + match.status}>{match.label}</span>
         <MatchActions match={match}/></li>)}</ul> : <p>Chưa có ghép đôi nào đang xử lý.</p>}
     </section>

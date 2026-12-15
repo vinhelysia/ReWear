@@ -75,7 +75,7 @@ class BoardFlowTests(TransactionTestCase):
         self.assertEqual((distribution.reschedules, distribution.location), (1, "Cổng B"))
 
         for _ in range(2):
-            self.org.post(f"/to-chuc/giao/{distribution.pk}/xong/")
+            self.org.post(f"/to-chuc/giao/{distribution.pk}/xong/", {"reference": match.reference})
         match.refresh_from_db()
         need = Need.objects.get()
         self.assertEqual((match.status, need.status), ("completed", "fulfilled"))
@@ -133,7 +133,7 @@ class BoardFlowTests(TransactionTestCase):
         self.org.post(f"/to-chuc/ghep/{retry.pk}/duyet/")
         self.receiver.post(f"/de-xuat/{retry.pk}/dong-y/")
         self.org.post(f"/to-chuc/ghep/{retry.pk}/lich/", {"when": when(), "location": "A"})
-        self.org.post(f"/to-chuc/giao/{retry.distribution.pk}/xong/")
+        self.org.post(f"/to-chuc/giao/{retry.distribution.pk}/xong/", {"reference": retry.reference})
         self.assertEqual(Need.objects.get().status, "partially_fulfilled")
         self.verified_donation(5)
         self.assertEqual(Match.objects.filter(status="proposed").get().quantity, 2)
