@@ -34,7 +34,8 @@ class ClosetTests(TransactionTestCase):
         return ClosetRequest.objects.get(ticket=response["Location"].rstrip("/").split("/")[-1])
 
     def receive(self, lines, bag=""):
-        data = {"bag": bag, "kind": [l[0] for l in lines], "size": [l[1] for l in lines], "qty": [str(l[2]) for l in lines]}
+        data = {"bag": bag, "request_id": uuid.uuid4(), "kind": [l[0] for l in lines],
+                "size": [l[1] for l in lines], "qty": [str(l[2]) for l in lines]}
         return self.desk.post("/ban-tu-ao/nhan-tui/", data)
 
     def board(self):
@@ -45,7 +46,7 @@ class ClosetTests(TransactionTestCase):
         self.assertEqual(self.board()["summary"], "0 bạn đã nhận · 0 bạn có áo chờ thử · 5 bạn còn thiếu áo")
 
         donor = Client()
-        donor.post("/tu-ao/tang/", {"donor_name": "Chị Hoa", "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"],
+        donor.post("/tu-ao/tang/", {"request_id": uuid.uuid4(), "donor_name": "Chị Hoa", "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"],
                                     "watch": ["shirt:L"]})
         bag = Bag.objects.get()
         self.assertEqual(sum(line.declared for line in bag.lines.all()), 8)
@@ -426,7 +427,7 @@ class SizeNormalizeTests(TransactionTestCase):
         response = Client().post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": "An", "kind": "shirt",
                                                  "size": "170 cm", "shifts": [shift.pk]})
         self.assertEqual(response.status_code, 302)
-        desk.post("/ban-tu-ao/nhan-tui/", {"bag": "", "kind": ["shirt"], "size": ["170"], "qty": ["1"]})
+        desk.post("/ban-tu-ao/nhan-tui/", {"bag": "", "request_id": uuid.uuid4(), "kind": ["shirt"], "size": ["170"], "qty": ["1"]})
         ticket = ClosetRequest.objects.get()
         self.assertEqual((ticket.size, ticket.status), ("170", "held"))
         self.assertEqual(list(ClosetItem.objects.values_list("size", flat=True)), ["170"])
@@ -447,7 +448,7 @@ class HackathonUpgradeTests(TransactionTestCase):
             student_client.post("/tu-ao/can/", {"request_id": uuid.uuid4(), "display_name": name, "kind": "shirt",
                                                 "size": "M", "shifts": [self.shift.pk]})
         donor = Client()
-        donor.post("/tu-ao/tang/", {"donor_name": "Chị Hoa", "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"]})
+        donor.post("/tu-ao/tang/", {"request_id": uuid.uuid4(), "donor_name": "Chị Hoa", "kind": ["shirt", "shirt"], "size": ["M", "L"], "qty": ["3", "5"]})
         board = Client().get("/tu-ao/bang.json").json()
         row_m = next(row for row in board["rows"] if (row["kind"], row["size"]) == ("shirt", "M"))
         self.assertEqual((row_m["missing"], row_m["pledged"], row_m["netMissing"], board["pledgedBags"]), (5, 3, 2, 1))
@@ -476,7 +477,7 @@ class HackathonUpgradeTests(TransactionTestCase):
         self.assertIn(f"/ban-tu-ao/?code={ticket_state['code']}", ticket_state["pickupLink"])
 
         donor = Client()
-        donor.post("/tu-ao/tang/", {"donor_name": "Donor Bí Mật", "kind": ["shirt"], "size": ["L"], "qty": ["2"]})
+        donor.post("/tu-ao/tang/", {"request_id": uuid.uuid4(), "donor_name": "Donor Bí Mật", "kind": ["shirt"], "size": ["L"], "qty": ["2"]})
         bag = Bag.objects.get(donor_name="Donor Bí Mật")
         student_home = student.get("/tu-ao/").context["state"]["saved"]
         self.assertEqual(len(student_home["tickets"]), 1)

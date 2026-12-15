@@ -132,6 +132,11 @@ test("the three-minute interview-closet demo: need board, bag QR, counting, swap
   await expect(student.locator("output")).toHaveText(/^[A-Z2-9]{10}$/);
   await student.getByLabel("Cỡ mới").fill("XL");
   await expect(student.getByText("Cỡ XL hiện chưa có sẵn.")).toBeVisible();
+  const oldCode = await student.locator("output").innerText();
+  await student.getByRole("button", { name: "Đổi cỡ" }).click();
+  await expect(student.getByText(/Phiếu vẫn giữ cỡ M, mã và ca nhận cũ/)).toBeVisible();
+  await expect(student.getByRole("heading", { name: "Áo cỡ M" })).toBeVisible();
+  await expect(student.locator("output")).toHaveText(oldCode);
   await student.getByLabel("Cỡ mới").fill("L");
   await expect(student.getByText("Hiện có 5 món cỡ L trong kho.")).toBeVisible();
   await student.getByRole("button", { name: "Đổi cỡ" }).click();
@@ -234,4 +239,40 @@ test("stage demo isolates sample counts, recovers after a missed poll and preven
 
   await anon.close();
   await volunteers.close();
+});
+
+test("retrying a pledge or walk-in form reuses its receipt, not its quantity", async ({ browser }) => {
+  const desk = await make(browser);
+  const donor = await make(browser);
+  const readForm = form => form.evaluate(node => Object.fromEntries(new FormData(node)));
+  const boardRow = async () => {
+    const board = await (await donor.request.get("/tu-ao/bang.json")).json();
+    return board.rows.find(row => row.kind === "shirt" && row.size === "XS");
+  };
+  await donor.goto("/tu-ao/tang/");
+  await donor.getByLabel("Cỡ dòng 1").fill("XS");
+  await donor.getByLabel("Số lượng dòng 1").fill("3");
+  const pledge = await readForm(donor.locator("form").filter({ hasText: "Tạo mã QR cho túi" }));
+  await donor.getByRole("button", { name: "Tạo mã QR cho túi" }).click();
+  await expect(donor.getByText("Chờ tình nguyện viên kiểm đếm")).toBeVisible();
+  const retry = await donor.request.post("/tu-ao/tang/", { form: pledge });
+  expect(retry.url()).toBe(donor.url());
+  expect((await boardRow()).pledged).toBe(3);
+
+  await desk.goto("/ban-tu-ao/");
+  await desk.getByLabel("Tên đăng nhập").fill("volunteer");
+  await desk.getByLabel("Mật khẩu").fill("local-browser-fixture-only");
+  await desk.getByRole("button", { name: "Đăng nhập" }).click();
+  await desk.getByLabel("Cỡ dòng 1").fill("XS");
+  const intakeForm = desk.locator('form[action="/ban-tu-ao/nhan-tui/"]');
+  const intake = await readForm(intakeForm);
+  expect(intake.bag).toBe("");
+  expect(intake.request_id).toBeTruthy();
+  await desk.getByRole("button", { name: "Xác nhận số lượng nhận" }).click();
+  await expect(desk.getByText(/Đã nhận 1 món/)).toBeVisible();
+  expect((await readForm(intakeForm)).request_id).not.toBe(intake.request_id);
+  await desk.request.post("/ban-tu-ao/nhan-tui/", { form: intake });
+  expect(await boardRow()).toMatchObject({ available: 1, pledged: 3 });
+  await desk.close();
+  await donor.close();
 });

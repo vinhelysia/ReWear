@@ -171,10 +171,10 @@ def collect(code, staff):
 
 
 @transaction.atomic
-def swap(request_pk, new_size, kind=None, *, expected_code=None):
-    """Student tried it and needs another size: the garment returns to the pool, waiting time is kept."""
+def swap(request_pk, new_size, kind=None, *, expected_code=None, wait_if_unavailable=False):
+    """Keep an existing hold unless the new size is assigned or the student opts into waiting."""
     request, item = _lock_pair(request_pk)
-    if expected_code is not None and (request.code != expected_code or _over(request, timezone.now())):
+    if expected_code is not None and request.code != expected_code:
         return False
     if request.status not in (Req.WAITING, Req.HELD):
         return False
@@ -182,10 +182,18 @@ def swap(request_pk, new_size, kind=None, *, expected_code=None):
     target_kind = kind or request.kind
     if (target_kind, new_size) == (request.kind, request.size):
         return False
-    if request.status == Req.HELD:
+    was_held = request.status == Req.HELD
+    if was_held:
+        if _over(request, timezone.now()):
+            return False
         _unhold(request, item)
     ClosetRequest.objects.filter(pk=request.pk).update(size=new_size, kind=target_kind, swaps=request.swaps + 1)
     allocate(demo=request.demo)
+    if was_held and not wait_if_unavailable and not ClosetRequest.objects.filter(pk=request.pk, status=Req.HELD).exists():
+        # The board is only a preview: the last item may have gone to an older
+        # eligible request. Roll back the entire swap, including any reassignment.
+        transaction.set_rollback(True)
+        return False
     return True
 
 

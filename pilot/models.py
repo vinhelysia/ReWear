@@ -43,9 +43,14 @@ class Reservation(models.Model):
         HELD = "held", "Đang giữ"
         COLLECTED = "collected", "Đã trao"
         RELEASED = "released", "Đã trả chỗ"
+        EXPIRED = "expired", "Đã hết hạn giữ"
 
     uniform = models.ForeignKey(Uniform, on_delete=models.PROTECT, related_name="bookings")
+    # Keep the original anonymous session handle; it is not an account ID.
     owner = models.UUIDField(db_index=True)
+    member = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT,
+                               related_name="uniform_reservations")
+    expires_at = models.DateTimeField(null=True, db_index=True)
     request_id = models.UUIDField()
     code = models.CharField(max_length=10, unique=True, default=pickup_code)
     status = models.CharField(max_length=10, choices=Status, default=Status.HELD)
@@ -54,7 +59,10 @@ class Reservation(models.Model):
     handled_at = models.DateTimeField(null=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["owner", "request_id"], name="unique_parent_request")]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "request_id"], name="unique_parent_request"),
+            models.UniqueConstraint(fields=["member", "request_id"], name="unique_member_reservation"),
+        ]
 
 
 class Category(models.TextChoices):
@@ -138,13 +146,21 @@ class Match(models.Model):
         COMPLETED = "completed", "Đã bàn giao"
         DECLINED = "declined", "Tổ chức không duyệt"
         RELEASED = "released", "Người nhận từ chối"
+        EXPIRED = "expired", "Hết hạn xác nhận"
+        RECALLED = "recalled", "Tổ chức đã thu hồi"
         CANCELLED = "cancelled", "Đã hủy lịch"
 
     donation = models.ForeignKey(Donation, on_delete=models.PROTECT, related_name="matches")
     need = models.ForeignKey(Need, on_delete=models.PROTECT, related_name="matches")
     quantity = models.PositiveSmallIntegerField()
     status = models.CharField(max_length=10, choices=Status, default=Status.PROPOSED)
+    expires_at = models.DateTimeField(null=True, db_index=True)
     created = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def reference(self):
+        """Human cross-check shared by the two cards, never an access credential."""
+        return f"RW-{self.pk:06d}"
 
     class Meta:
         ordering = ["created"]
@@ -209,6 +225,10 @@ class Shift(models.Model):
 class Bag(models.Model):
     """A donor's bag. The token goes in the QR on the bag and opens a public, name-free status page."""
     token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    # Separate namespaces: a donor pledge and a new walk-in intake are distinct actions.
+    pledge_id = models.UUIDField(null=True, unique=True, editable=False)
+    pledge_owner = models.UUIDField(null=True, editable=False)
+    intake_id = models.UUIDField(null=True, unique=True, editable=False)
     donor_name = models.CharField(max_length=60, blank=True)
     created = models.DateTimeField(auto_now_add=True)
     received_at = models.DateTimeField(null=True)

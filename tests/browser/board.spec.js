@@ -59,6 +59,13 @@ test("donation is verified, matched, accepted, scheduled and handed over by thre
   await org.getByRole("button", { name: "Lên lịch bàn giao" }).click();
   await receiver.reload();
   await expect(receiver.getByText("15/01/2030 09:00 · Cổng trường THCS A")).toBeVisible();
+  const reference = await receiver.locator(".match-ref strong").innerText();
+  await expect(org.locator(".match-ref strong")).toHaveText(reference);
+  await expect(org.getByRole("button", { name: "Đã bàn giao" })).toBeDisabled();
+  await org.getByLabel("Mã đối chiếu từ phiếu người nhận").fill(reference + "0");
+  await expect(org.getByRole("alert")).toContainText("Mã chưa khớp");
+  await expect(org.getByRole("button", { name: "Đã bàn giao" })).toBeDisabled();
+  await org.getByLabel("Mã đối chiếu từ phiếu người nhận").fill(reference);
   await org.getByRole("button", { name: "Đã bàn giao" }).click();
   await expect(org.getByText("2 món đã trao")).toBeVisible();
 

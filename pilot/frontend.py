@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.messages import get_messages
 from django.middleware.csrf import get_token
 from django.shortcuts import render
+from django.utils import timezone
 
 
 def active_activity(request):
@@ -54,6 +55,9 @@ def page(request, screen, title, **data):
 def ticket_data(booking):
     return {
         "code": booking.code,
+        "guest": booking.member_id is None,
+        "until": timezone.localtime(booking.expires_at).strftime("%H:%M %d/%m/%Y")
+        if booking.status == booking.Status.HELD and booking.expires_at else None,
         "uniform": str(booking.uniform),
         "status": booking.status,
         "label": booking.get_status_display(),

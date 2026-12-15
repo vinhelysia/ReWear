@@ -100,6 +100,13 @@ def parse_lines(post, allow_zero):
     return lines
 
 
+def form_id(post):
+    try:
+        return uuid.UUID(post.get("request_id", ""))
+    except ValueError:
+        raise forms.ValidationError("Biểu mẫu đã cũ. Mở lại trang rồi gửi lại.") from None
+
+
 def qr_svg(link, title="Mã QR"):
     return segno.make(link, error="m").svg_inline(scale=5, border=2, dark="#146449", title=title)
 
@@ -256,6 +263,14 @@ def ticket_json(request, ticket):
     return JsonResponse({**request_data(item, request), "openShifts": shifts})
 
 
+def swap_failure(item):
+    now = timezone.now()
+    if item.code and ClosetRequest.objects.filter(pk=item.pk, status="held", code=item.code,
+                                                  hold_expires_at__gt=now, shift__ends_at__gt=now).exists():
+        return f"Chưa giữ được cỡ mới. Phiếu vẫn giữ cỡ {item.size}, mã và ca nhận cũ."
+    return "Phiếu hoặc ca nhận đã thay đổi. Vui lòng kiểm tra lại phiếu."
+
+
 @require_POST
 @rate_limit("public_mutate")
 def ticket_change(request, ticket):
@@ -265,10 +280,12 @@ def ticket_change(request, ticket):
         messages.error(request, errors_of(form))
     elif (form.cleaned_data["kind"] or item.kind, form.cleaned_data["size"]) == (item.kind, item.size):
         messages.info(request, "Phiếu đã ở cỡ này rồi; mã nhận áo của bạn vẫn giữ nguyên.")
-    elif closet.swap(item.pk, form.cleaned_data["size"], form.cleaned_data["kind"] or None):
+    elif closet.swap(item.pk, form.cleaned_data["size"], form.cleaned_data["kind"] or None,
+                     expected_code=request.POST.get("current_code") or None,
+                     wait_if_unavailable=bool(request.POST.get("current_code")) and request.POST.get("wait") == "yes"):
         messages.info(request, "Đã đổi cỡ. Bạn giữ nguyên thứ tự chờ.")
     else:
-        messages.info(request, "Phiếu này không còn đổi được.")
+        messages.info(request, swap_failure(item))
     return redirect("closet_ticket", ticket=ticket)
 
 
@@ -311,23 +328,36 @@ def ticket_feedback(request, ticket):
 @never_cache
 @rate_limit("public_create")
 def give(request):
+    # Set the browser proof on GET, before a double-click can send both POSTs.
+    # The form identifier by itself must never recover a private bag URL.
+    owner = uuid.UUID(request.session.setdefault("closet_pledge_owner", str(uuid.uuid4())))
     if request.method == "POST":
         try:
             lines = parse_lines(request.POST, allow_zero=False)
+            pledge_id = form_id(request.POST)
         except forms.ValidationError as error:
             messages.error(request, error.messages[0])
             return redirect("closet_give")
         with transaction.atomic():
-            bag = Bag.objects.create(donor_name=request.POST.get("donor_name", "").strip()[:60])
-            for kind, size, quantity in lines:
-                BagLine.objects.create(bag=bag, kind=kind, size=size, declared=quantity)
-            for value in request.POST.getlist("watch"):
-                kind, _, size = value.partition(":")
-                if kind in Category.values and SIZE_RE.match(size):
-                    BagWatch.objects.get_or_create(bag=bag, kind=kind, size=size)
+            bag, created = Bag.objects.get_or_create(
+                pledge_id=pledge_id, defaults={"pledge_owner": owner,
+                                              "donor_name": request.POST.get("donor_name", "").strip()[:60]})
+            if bag.pledge_owner != owner:
+                messages.error(request, "Phiên gửi túi đã thay đổi. Hãy dùng biểu mẫu mới.")
+                return redirect("closet_give")
+            if created:
+                for kind, size, quantity in lines:
+                    BagLine.objects.create(bag=bag, kind=kind, size=size, declared=quantity)
+                for value in request.POST.getlist("watch"):
+                    kind, _, size = value.partition(":")
+                    if kind in Category.values and SIZE_RE.match(size):
+                        BagWatch.objects.get_or_create(bag=bag, kind=kind, size=size)
+            else:
+                messages.info(request, "Đã mở lại túi của lần gửi trước. Không thay đổi nội dung hay tạo thêm túi.")
         remember_session_item(request, "closet_bags", str(bag.token))
         return redirect("closet_bag", token=bag.token)
-    return page(request, "closet_give", "Tôi có áo", board=closet.board(), kinds=kinds(), saved=saved_closet_links(request))
+    return page(request, "closet_give", "Tôi có áo", requestId=str(uuid.uuid4()),
+                board=closet.board(), kinds=kinds(), saved=saved_closet_links(request))
 
 
 def qr_for(request, bag):
@@ -452,7 +482,7 @@ def desk(request):
     return page(
         request, "closet_desk", "Bàn tủ áo", kinds=kinds(),
         found={**request_data(found), "code": found.code} if found else None,
-        selectedBag=selected_bag, **desk_payload(request),
+        selectedBag=selected_bag, intakeId=str(uuid.uuid4()), **desk_payload(request),
     )
 
 
@@ -500,12 +530,15 @@ def desk_demo_reset(request):
 
 
 @staff_post
+@transaction.atomic
 def desk_receive(request):
     token = request.POST.get("bag", "")
     try:
         lines = parse_lines(request.POST, allow_zero=True)
         if not any(quantity for *_, quantity in lines):
             raise forms.ValidationError("Nhập ít nhất một dòng có số lượng.")
+        if not token:
+            intake_id = form_id(request.POST)
     except forms.ValidationError as error:
         messages.error(request, error.messages[0])
         return redirect("closet_desk")
@@ -517,12 +550,19 @@ def desk_receive(request):
         if not item:
             raise Http404
     else:
-        item = Bag.objects.create(donor_name="Tại bàn")
+        # The bag and its intake commit together. Retrying the same form obtains
+        # this same row, so receive_bag's one-time transition also covers walk-ins.
+        item, created = Bag.objects.get_or_create(intake_id=intake_id, defaults={"donor_name": "Tại bàn"})
+        if not created and item.received_by_id != request.user.pk:
+            messages.error(request, "Lượt kiểm đếm đã được xử lý bởi phiên khác. Không cộng thêm vào kho.")
+            return redirect("closet_desk")
     total = sum(quantity for *_, quantity in lines)
     if closet.receive_bag(item, request.user, lines):
-        messages.success(request, f"Đã nhận {total} món. Hệ thống đã giữ áo cho người chờ lâu nhất.")
+        held = item.items.filter(status="held").count()
+        messages.success(request, f"Đã nhận {total} món. Đã giữ {held} món trong túi cho người chờ có ca phù hợp.")
     else:
-        messages.info(request, "Túi này đã được kiểm đếm trước đó.")
+        original = sum(item.lines.values_list("received", flat=True))
+        messages.info(request, f"Túi này đã được kiểm đếm trước đó ({original} món). Không cộng thêm vào kho.")
     return redirect("closet_desk")
 
 
@@ -547,7 +587,7 @@ def desk_change(request):
     elif closet.swap(item.pk, form.cleaned_data["size"], form.cleaned_data["kind"] or None, expected_code=item.code):
         messages.info(request, "Đã đổi cỡ. Áo vừa thử được trả về kho để ghép lại.")
     else:
-        messages.error(request, "Mã đã thay đổi hoặc hết hạn. Vui lòng tra lại phiếu.")
+        messages.error(request, swap_failure(item))
     return redirect("closet_desk")
 
 

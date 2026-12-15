@@ -23,6 +23,7 @@ from .throttle import rate_limit
 KIND_LABELS = {
     "donation_submitted": "Gửi quyên góp", "donation_verified": "Duyệt quyên góp", "donation_rejected": "Từ chối quyên góp",
     "need_opened": "Mở nhu cầu", "match_proposed": "Đề xuất ghép", "match_held": "Giữ kho cho người nhận",
+    "match_expired": "Hết hạn xác nhận", "match_recalled": "Tổ chức thu hồi giữ kho",
     "match_declined": "Không duyệt ghép", "match_confirmed": "Người nhận đồng ý", "match_released": "Người nhận từ chối",
     "distribution_scheduled": "Lên lịch", "distribution_rescheduled": "Đổi lịch", "distribution_cancelled": "Hủy lịch",
     "handed_over": "Bàn giao", "need_fulfilled": "Nhu cầu đã đủ",
@@ -162,6 +163,8 @@ def need_data(need):
 
 def match_data(match):
     data = {"id": match.id, "quantity": match.quantity, "status": match.status, "label": match.get_status_display(),
+            "reference": match.reference,
+            "until": timezone.localtime(match.expires_at).strftime("%H:%M %d/%m/%Y") if match.expires_at else None,
             "donation": str(match.donation), "need": str(match.need), "receiver": match.need.receiver.profile.full_name
             if hasattr(match.need.receiver, "profile") else match.need.receiver.get_username()}
     distribution = getattr(match, "distribution", None)
@@ -197,6 +200,7 @@ def donate(request):
 @require_GET
 @role_required("receiver")
 def needs(request):
+    flows.expire_match_holds()
     mine = Need.objects.filter(receiver=request.user).order_by("-created")
     proposals = Match.objects.filter(need__receiver=request.user, status=Match.Status.HELD).select_related("donation", "need")
     upcoming = Match.objects.filter(need__receiver=request.user, status__in=[Match.Status.CONFIRMED, Match.Status.SCHEDULED]) \
@@ -226,7 +230,7 @@ def respond(request, pk, accept):
     except Match.DoesNotExist:
         raise Http404
     messages.info(request, ("Đã xác nhận nhận đồ. Tổ chức sẽ báo lịch." if accept else "Đã từ chối đề xuất.") if changed
-                  else "Đề xuất này đã được xử lý.")
+                  else "Đề xuất đã hết hạn, được thu hồi hoặc đã được xử lý.")
     return redirect("needs")
 
 
@@ -235,6 +239,7 @@ def respond(request, pk, accept):
 def notifications(request):
     if not request.user.is_authenticated:
         return redirect(f"{reverse('login')}?next={request.path}")
+    flows.expire_match_holds()
     items = list(Notification.objects.filter(user=request.user)[:50])
     return page(request, "notifications", "Thông báo", notices=[
         {"id": item.id, "text": item.text, "unread": item.read_at is None,
@@ -253,6 +258,7 @@ def read_notifications(request):
 @require_GET
 @role_required("staff")
 def organization(request):
+    flows.expire_match_holds()
     pending = Donation.objects.filter(status=Donation.Status.PENDING).select_related("donor__profile")
     matches = Match.objects.filter(status__in=[Match.Status.PROPOSED, Match.Status.HELD, Match.Status.CONFIRMED,
                                                Match.Status.SCHEDULED]).select_related(
@@ -298,6 +304,15 @@ def match_decision(request, pk, approve):
     return redirect("organization")
 
 
+@staff_action
+def recall(request, pk):
+    if flows.recall_match(pk, request.user):
+        messages.success(request, "Đã trả đồ về kho và kiểm tra người chờ tiếp theo.")
+    else:
+        messages.info(request, "Chỉ có thể thu hồi khi người nhận chưa trả lời.")
+    return redirect("organization")
+
+
 def _schedule(request, pk, action):
     form = ScheduleForm(request.POST)
     if not form.is_valid():
@@ -320,8 +335,13 @@ def reschedule(request, pk):
 
 @staff_action
 def handover(request, pk, outcome):
-    action = {"done": flows.complete_distribution, "cancel": flows.cancel_distribution}[outcome]
-    messages.info(request, "Đã ghi nhận." if action(pk, request.user) else "Lịch này đã được xử lý.")
+    if outcome == "done":
+        if flows.complete_distribution(pk, request.user, request.POST.get("reference", "")):
+            messages.success(request, "Đã ghi nhận bàn giao.")
+        else:
+            messages.error(request, "Chưa ghi bàn giao. Hãy đối chiếu lại mã trên phiếu và kiểm tra trạng thái lịch.")
+    else:
+        messages.info(request, "Đã hủy lịch." if flows.cancel_distribution(pk, request.user) else "Lịch này đã được xử lý.")
     return redirect("organization")
 
 
