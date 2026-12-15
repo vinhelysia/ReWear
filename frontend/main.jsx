@@ -270,8 +270,8 @@ function Activities() {
   return <><Title lead="Bạn có thể đổi hoạt động bất cứ lúc nào trong menu.">Bạn muốn làm gì?</Title>
     <section className="panel narrow"><Form action="/hoat-dong/">
       <input type="hidden" name="next" value={state.next}/>
-      <button name="activity" value="donor">Quyên góp quần áo</button>
-      <button name="activity" value="receiver" className="muted">Đăng nhu cầu nhận đồ</button>
+      <button name="activity" value="donor">Tôi muốn quyên góp</button>
+      <button name="activity" value="receiver" className="muted">Tôi cần quần áo</button>
     </Form></section></>;
 }
 

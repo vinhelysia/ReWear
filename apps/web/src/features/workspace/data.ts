@@ -9,15 +9,16 @@ export function loadWorkspace(role: Role) {
     const viewer = await requireRole(request,role);
     const api = await platform;
     const url = new URL(request.url);
-    const target = url.searchParams.get("target");
-    const targetedNeed = target && role === "DONOR" ? (await api.community(request.signal)).find(n => n.id === target) : null;
     const [, ,section,action] = url.pathname.split("/");
+    const creating = !params.id && action==="new";
+    const target = creating && role === "DONOR" ? url.searchParams.get("target") : null;
+    const targetedNeed = target && role === "DONOR" ? (await api.community(request.signal)).find(n => n.id === target) : null;
     const [data,community,notices]=await Promise.all([
-      api.workspace(role,request.signal,action==="new" ? "create" : section,params.id),
-      section==="dashboard" && role==="DONOR" ? api.community(request.signal) : [],
-      section==="dashboard" ? api.notices(request.signal) : [],
+      api.workspace(role,request.signal,creating ? "create" : section,params.id),
+      section==="dashboard" && role==="DONOR" ? api.community(request.signal).catch(()=>null) : [],
+      section==="dashboard" ? api.notices(request.signal).catch(()=>null) : [],
     ]);
-    return {role,viewer,data,community,notices,target,targetedNeed,targetClosed:!!target && !targetedNeed};
+    return {role,viewer,data,community,notices,creating,target,targetedNeed,targetClosed:!!target && !targetedNeed};
   };
 }
 function parse(fields: FormData): Command {
@@ -59,10 +60,10 @@ function parse(fields: FormData): Command {
       return {type,id,quantity,inspection:inspection.parse({physical:true,category:value("verifiedCategory"),group:value("verifiedGroup") || undefined,
         size:value("verifiedSize"),condition:value("verifiedCondition"),storage:value("storage"),notes:value("inspectionNotes")})};
     }
-    case "reject": {
+    case "decline": case "reject": {
       const reason = value("reason");
       if (!reason) throw new Error("Ghi lý do từ chối.");
-      if(value("physical")!=="on") throw new Error("Xác nhận đã kiểm tra trực tiếp trước khi từ chối.");
+      if(type==="reject" && value("physical")!=="on") throw new Error("Xác nhận đã kiểm tra trực tiếp trước khi từ chối.");
       return { type,id,reason };
     }
     case "schedule": case "reschedule": {
@@ -71,7 +72,7 @@ function parse(fields: FormData): Command {
       return { type,id,scheduledAt:when.toISOString(),location:value("location"),instructions:value("instructions") };
     }
     case "submit": return {type,id,general:value("general")==="on"};
-    case "deleteDraft": case "approve": case "decline": case "confirm": case "refuse":
+    case "deleteDraft": case "approve": case "confirm": case "refuse":
     case "complete": case "cancelDistribution": case "cancelNeed": return { type,id };
     default: throw new Error("Thao tác chưa được hỗ trợ.");
   }
@@ -97,6 +98,10 @@ export function updateWorkspace(role: Role) {
         return redirect(path+(id ? "/"+encodeURIComponent(id) : "")+"?created=1");
       }
       if(command.type==="deleteDraft") return redirect("/donor/donations");
+      if(command.type==="refuse") {
+        const need = fields.get("needId");
+        if(typeof need==="string" && need) return redirect("/receiver/needs/"+encodeURIComponent(need));
+      }
       return { success: true as const };
     } catch (cause) { return { error: errorMessage(cause) }; }
   };

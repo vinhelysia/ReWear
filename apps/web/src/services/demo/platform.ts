@@ -1,6 +1,6 @@
 import { current, setSession, login, register, requestReset, resetPassword } from "./accounts";
 import { inventory } from "../../features/workspace/quantities";
-import { type Platform, type CommunityNeed, donation, need, notice } from "../platform";
+import { type Platform, type CommunityNeed, donation, donorView, receiverAllocations, need, notice } from "../platform";
 import { notifyChanges, recordChange } from "./notices";
 import { access, demandId, demoIdentity } from "./store";
 import { applyCommand } from "./workflow";
@@ -50,7 +50,7 @@ export const demoPlatform: Platform = {
     return access("readonly", s => {
       const groups = new Map<string,CommunityNeed>();
       for (const n of s.needs.filter(n => n.status !== "CANCELLED" && n.status !== "FULFILLED")) {
-        const id = demandId(n.category,n.size);
+        const id = demandId(n.category,n.size,n.group);
         const row = groups.get(id) ?? { id, group:n.group, category: n.category, size: n.size, quantity: 0, fulfilled: 0 };
         row.quantity += n.quantity; row.fulfilled += n.fulfilled; groups.set(id,row);
       }
@@ -70,7 +70,8 @@ export const demoPlatform: Platform = {
     return access("readonly", s => {
       const org = role === "ORGANIZATION";
       const needs = s.needs.filter(n => org || (role === "RECEIVER" && n.owner === user.id)).map(n => need.parse({...n,receiverRef:org ? n.owner : undefined}));
-      const matches = s.matches.filter(m => org || (needs.some(n => n.id === m.needId) && !["SUGGESTED","REJECTED"].includes(m.status) && (m.status!=="CANCELLED" || m.expiresAt || s.distributions.some(d=>d.matchId===m.id))));
+      if (role==="RECEIVER") return {needs,donations:[],...receiverAllocations(needs,s.matches,s.distributions)};
+      const matches = org ? [...s.matches] : [];
       if (org) {
         const ranked = { LOW:0, MEDIUM:1, HIGH:2 };
         const byId = new Map(needs.map(n => [n.id,n]));
@@ -85,7 +86,7 @@ export const demoPlatform: Platform = {
         contribution: role === "DONOR" ? { items: given.reduce((n,m) => n+m.quantity,0), handovers: given.length } : undefined,
         donations: s.donations.filter(d => org ? d.status !== "DRAFT" : role === "DONOR" && d.owner === user.id).map(d => donation.parse({...d,donorRef:org ? d.owner : undefined,...inventory(d,s.matches),
           groupItems:d.groupId ? s.donations.filter(other=>other.groupId===d.groupId && other.id!==d.id && other.owner===d.owner && (!org || other.status!=="DRAFT"))
-            .map(({id,category,size,quantity})=>({id,category,size,quantity})) : undefined})),
+            .map(({id,category,size,quantity})=>({id,category,size,quantity})) : undefined})).map(d=>org ? d : donorView(d)),
         distributions: s.distributions.filter(d => matches.some(m => m.id === d.matchId)) };
     });
   },

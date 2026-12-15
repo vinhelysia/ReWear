@@ -8,13 +8,13 @@ const labels: Record<Command["type"],string> = {
   schedule:"Hẹn lịch",reschedule:"Đổi lịch",complete:"Hoàn tất bàn giao",cancelDistribution:"Hủy bàn giao",
 };
 export function recordChange(s:DemoState, role:Role, cmd:Command) {
-  if (cmd.type==="generate") return;
+  // Internal proposals and review decisions stay out of member histories.
+  if (cmd.type==="generate" || cmd.type==="decline") return;
   const event={role,at:new Date().toISOString(),label:labels[cmd.type]};
   if(cmd.type==="donate") {
     const count=1+(cmd.additional?.length ?? 0);
     for(const d of s.donations.slice(-count)) {
-      (d.history??=[]).push(event);
-      if(cmd.submitNow) d.history.push({...event,label:labels.submit});
+      (d.history??=[]).push(cmd.submitNow ? {...event,label:labels.submit} : event);
     }
     return;
   }

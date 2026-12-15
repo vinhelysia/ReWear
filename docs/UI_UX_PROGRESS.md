@@ -1,8 +1,12 @@
 # ReWear · Nghiệm thu UX/UI V2
 
+[Báo cáo kiểm định ngày 15/12/2026](FRONTEND_AUDIT.md) ghi nhận 42/42 bài web và 1/1 bài PWA đạt. TypeScript, ESLint và build production thành công. Đã đo 33 màn hình ở 390, 768, 1024 và 1440 px trên Chrome và kiểm tra riêng bố cục kiểm duyệt có dữ liệu. Các số liệu theo mốc ở cuối tài liệu phản ánh những lần chạy trước.
+
 Bản React nằm trong `apps/web`. Từ gốc dự án chạy `npm run dev:demo` rồi mở địa chỉ Vite hiển thị. Chế độ minh họa dùng IndexedDB trên cùng trình duyệt và origin. Mỗi tab có phiên đăng nhập riêng. Mở ba tab, chọn Mai cho hoạt động quyên góp, Lan cho hoạt động nhận đồ và CLB cho điều phối. Có thể đăng ký tài khoản thành viên mới để thử từ dữ liệu cá nhân trống.
 
 ## Phạm vi và nguồn thiết kế
+
+Đã lưu [đặc tả V2.0](PRODUCT_SPECIFICATION_V2.md) thành tệp riêng, đối chiếu đủ 3.217 dòng với [bản Pages](https://chatgpt.com/space/page_832fbb8db0ac8191ac3347a1ade182be). Theo quyết định của chủ sản phẩm, mục 08 áp dụng đăng ký một biểu mẫu. Thành viên chọn hoạt động sau đăng nhập, có thể đổi giữa tặng và nhận. Tài khoản tổ chức do quản trị viên cấp.
 
 Đã đọc trang Landing Page — Desktop + Mobile, khung hero 2:11 và canvas FigJam 0:1 của hai tệp trong đặc tả. Trang chủ dùng bố cục hai cột, chữ Be Vietnam Pro, màu rừng xanh và hình trang phục gấp từ thiết kế. Ảnh tĩnh được tạo cho ReWear, đóng gói trong ứng dụng. Các ví dụ về số lượng trong Figma được thay bằng dữ liệu dịch vụ. Màn hình nghiệp vụ dựa trên quy trình FigJam và đặc tả V2.
 
@@ -12,8 +16,8 @@ Django pilot có các trang HTML nghiệp vụ, session Django và API JSON riê
 
 | Khu vực | Điểm vào | Chức năng có thể thao tác |
 |---|---|---|
-| Công khai | `/`, `/about`, `/how-it-works`, `/community-needs[/:id]` | Xem quy trình sáu bước, tác động sau bàn giao, tìm theo loại/cỡ, lọc tiến độ, sắp xếp, xem thêm và bắt đầu quyên góp theo nhu cầu tổng hợp ẩn danh. |
-| Tài khoản | `/login`, `/register`, `/activities`, `/forgot-password`, `/reset-password` | Đăng ký ba bước, chọn hoạt động, xác nhận mật khẩu, đăng nhập và khôi phục đường dẫn có quyền. Demo lưu mật khẩu đăng ký dưới dạng dẫn xuất PBKDF2 với salt riêng. Liên kết đặt lại thử nghiệm dùng một lần trong 15 phút. |
+| Công khai | `/`, `/about`, `/how-it-works`, `/community-needs[/:id]` | Trang chủ và hướng dẫn dùng chung sáu bước từ đăng nhu cầu tới ghi nhận tác động. Tìm theo loại/cỡ, lọc danh mục, số món còn thiếu và tiến độ, xem số kết quả, xóa bộ lọc, quyên góp theo nhu cầu tổng hợp ẩn danh. |
+| Tài khoản | `/login`, `/register`, `/activities`, `/forgot-password`, `/reset-password` | Đăng ký trên một biểu mẫu gồm họ tên, email, mật khẩu và xác nhận mật khẩu. Sau đăng nhập, thành viên chọn “Tôi muốn quyên góp” hoặc “Tôi cần quần áo”. Vào menu tài khoản → Chọn hoạt động để đổi qua lại và giữ lịch sử. Demo lưu mật khẩu đăng ký dưới dạng dẫn xuất PBKDF2 với salt riêng. Liên kết đặt lại thử nghiệm dùng một lần trong 15 phút. |
 | Người quyên góp | `/donor/dashboard`, `/donor/donations[/new\|/:id]`, `/donor/impact` | Biểu mẫu bốn bước, nhiều loại/cỡ tách lô, ảnh theo lô, xem trước/gỡ/thay ảnh, giữ nội dung chữ khi rời biểu mẫu, lưu/sửa/xóa nháp, gửi trực tiếp, mã phiếu, lý do từ chối, số món đã kiểm và đã trao. |
 | Người nhận | `/receiver/dashboard`, `/receiver/needs[/new\|/:id]`, `/receiver/matches[/:id]`, `/receiver/distributions[/:id]` | Yêu cầu ba bước, ghi chú riêng, ưu tiên tự đề nghị, sửa nhu cầu mở đủ điều kiện, theo dõi số đã trao và số đang giữ, đồng ý/từ chối phân bổ, xem lịch nhận, lịch sử. |
 | Kiểm duyệt và kho | `/organization/dashboard`, `/organization/verification[/:id]`, `/organization/inventory[/:id]` | Hàng đợi có bộ lọc, đối chiếu khai báo với kết quả kiểm trực tiếp, duyệt một phần, từ chối có lý do, tồn khả dụng/giữ/đã trao, vị trí lưu và truy vết nguồn quyên góp. |
@@ -22,6 +26,8 @@ Django pilot có các trang HTML nghiệp vụ, session Django và API JSON riê
 
 ## Quy tắc dữ liệu và các quyết định của bản thử
 
+- Màn hình kiểm duyệt đối chiếu khai báo và kết quả thực tế theo hai cột từ 1024 px, xếp dọc ở cỡ nhỏ. Hộp xác nhận ghi số khai báo, số đạt, số chưa đạt, loại, cỡ, tình trạng và vị trí nhập kho. Từ chi tiết nhu cầu có thể xem các lô phù hợp và quay lại ghép nối.
+- Người nhận chỉ thấy phân bổ đã công bố. Từ chối thành công đưa người dùng về phiếu nhu cầu. Khi hết hạn, trang tải lại và ngừng nhận xác nhận. Chỉ báo đã trả kho khi dịch vụ xác nhận hủy. Lịch quá giờ hẹn được tách khỏi lịch sắp tới và vẫn cho phép đối chiếu.
 - Một lần gửi có thể chứa nhiều loại quần áo. Mỗi dòng có mã riêng, cùng mã nhóm, cho phép duyệt số lượng và theo dõi từng lô. Thông tin kiểm duyệt được giữ riêng với khai báo ban đầu.
 - Các đề xuất cùng lô có thể chồng lên nhau trước khi duyệt. Khi duyệt, transaction IndexedDB kiểm lại lượng kho và nhu cầu còn trống. Hai tab không thể giữ cùng một món cuối. Tổ chức duyệt mới bắt đầu giữ kho.
 - Bản minh họa có một tổ chức tiếp nhận và một hình thức đưa đồ trực tiếp. Giữ đồ chờ người nhận có hạn 72 giờ. Dịch vụ kiểm tra hạn trước khi đọc/ghi và trả đồ về kho. Trang đang mở cũng làm mới định kỳ. Hủy lịch và từ chối phân bổ giải phóng hàng.
@@ -50,6 +56,12 @@ npm.cmd run test:pwa -w @rewear/web
 ```
 
 Bộ kiểm thử dùng dữ liệu cô lập. Kịch bản V2 nằm trong `apps/web/tests/v2.spec.ts`. Kiểm thử trình duyệt dùng các API mô phỏng hoặc IndexedDB. Bài kiểm tra PWA dùng bản build production.
+
+### Kiểm tra đăng ký và đổi hoạt động ngày 15/12/2026
+
+- Từ `/register`, nhập thông tin một lần và nhấn **Tạo tài khoản**. Nếu máy chủ chưa tạo phiên, đăng nhập để tiếp tục. Tài khoản tổ chức vào thẳng khu vực điều phối.
+- Chọn **Tôi cần quần áo**, tạo một nhu cầu, rồi mở **Menu tài khoản → Chọn hoạt động → Tôi muốn quyên góp**. Khi quay lại phần nhận đồ, kiểm tra phiếu vừa tạo vẫn có cùng mã. Trên điện thoại dùng **Menu → Chọn hoạt động**.
+- Chrome đã chạy thành công 22/22 bài kiểm tra web, 1 bài ngoại tuyến của bản build và 1 hành trình trao nhận của Django pilot. TypeScript, ESLint và cả hai bản build đều đạt. Đã xem giao diện chọn hoạt động ở 320, 390 và 1366 px. Bài kiểm tra đăng ký với API V2 dùng phản hồi HTTP giả lập.
 
 ### Kết quả ngày 11/12/2026
 

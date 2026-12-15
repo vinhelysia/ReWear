@@ -1,17 +1,23 @@
-import { requestItem, garment, inspection, type Command, type Match, type Role, type Need } from "../platform";
+import { requestItem, garment, inspection, type Command, type Role, type Need, type Item } from "../platform";
 import type { DemoState } from "./store";
 import { demandId } from "./store";
+import { canApprove, compatibleLot, held as reserved, inventory, unallocated } from "../../features/workspace/quantities";
 
 function requireCondition(value: unknown, message = "Trạng thái đã thay đổi. Hãy tải lại danh sách."): asserts value {
   if (!value) throw new Error(message);
 }
-const reserved = (m: Match) => m.status === "APPROVED" || m.status === "CONFIRMED";
 const weights = { eligible:70, LOW:5, MEDIUM:12, HIGH:20, maxWaiting:10 };
 function score(n: Need, now: number) {
   const days = n.createdAt ? Math.max(0,Math.floor((now-Date.parse(n.createdAt))/86400000)) : 0;
   return weights.eligible + (n.priority ? weights[n.priority] : 0) + Math.min(weights.maxWaiting,days);
 }
-function sum(rows: Match[]) { return rows.reduce((n, m) => n + m.quantity, 0); }
+function openTarget(needs: Need[], id: string, item: Item) {
+  const key = demandId(item.category,item.size);
+  return needs.some(n => (n.status==="OPEN" || n.status==="PARTIALLY_FULFILLED") && n.fulfilled < n.quantity &&
+    key === demandId(n.category,n.size) && (!n.group || n.group === item.group) &&
+    // Previously saved drafts used the two-field key.
+    (id === demandId(n.category,n.size,n.group) || id === key));
+}
 export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cmd: Command) {
   const role = (r: Role) => requireCondition(actor.role === r, "Bạn không có quyền thực hiện thao tác này.");
   const uid = () => crypto.randomUUID();
@@ -20,8 +26,7 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
     fields.size = fields.size.toUpperCase();
     if (cmd.type === "donate") {
       role("DONOR");
-      if (cmd.target) requireCondition(cmd.target === demandId(fields.category, fields.size) &&
-        s.needs.some(n => n.status !== "CANCELLED" && n.fulfilled < n.quantity && demandId(n.category,n.size) === cmd.target),
+      if (cmd.target) requireCondition(openTarget(s.needs,cmd.target,fields),
         "Nhu cầu mục tiêu đã thay đổi. Hãy chọn lại nhu cầu.");
       const groupId = uid();
       const lines = [fields,...(cmd.additional ?? []).map(line=>garment.parse(line))];
@@ -59,7 +64,7 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
     const d = s.donations.find(row => row.id === cmd.id);
     requireCondition(d && d.owner === actor.id && d.status === "DRAFT");
     const fields = garment.parse(cmd.item);
-    if (d.target) requireCondition(d.target === demandId(fields.category,fields.size), "Giữ nguyên loại đồ và cỡ cho nhu cầu đã chọn.");
+    if (d.target) requireCondition(demandId(d.category,d.size,d.group) === demandId(fields.category,fields.size,fields.group), "Giữ nguyên loại đồ và cỡ cho nhu cầu đã chọn.");
     Object.assign(d,fields,{ size:fields.size.toUpperCase() });
     if (cmd.removePhoto) delete d.photoUrl;
     return;
@@ -70,11 +75,11 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
     if (cmd.type === "submit") {
       role("DONOR"); requireCondition(d.owner === actor.id && d.status === "DRAFT");
       if (cmd.general) delete d.target;
-      requireCondition(!d.target || s.needs.some(n=>n.status!=="CANCELLED" && n.fulfilled<n.quantity && demandId(n.category,n.size)===d.target),
+      requireCondition(!d.target || openTarget(s.needs,d.target,d),
         "Nhu cầu mục tiêu đã đóng. Bạn có thể gửi dưới dạng quyên góp chung.");
       d.status = "PENDING";
     } else {
-      role("ORGANIZATION"); requireCondition(d.status === "PENDING");
+      role("ORGANIZATION"); requireCondition(d.status === "PENDING" && d.owner !== actor.id);
       if (cmd.type === "reject") {
         requireCondition(cmd.reason.trim(), "Cần ghi lý do từ chối.");
         d.status = "REJECTED"; d.reason = cmd.reason.trim();
@@ -85,15 +90,6 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
       }
     }
     return;
-  }
-  function available(id: string) {
-    const d = s.donations.find(row => row.id === id);
-    return d?.status === "APPROVED" ? d.verifiedQuantity - sum(s.matches.filter(m =>
-      m.donationId === id && (reserved(m) || m.status === "COMPLETED"))) : 0;
-  }
-  function remaining(id: string) {
-    const n = s.needs.find(row => row.id === id);
-    return n && n.status !== "CANCELLED" ? n.quantity - n.fulfilled - sum(s.matches.filter(m => m.needId === id && reserved(m))) : 0;
   }
   if (cmd.type === "priority") {
     role("ORGANIZATION");
@@ -108,15 +104,16 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
     const now = Date.now();
     for (const d of s.donations) for (const n of s.needs) {
       if (d.owner === n.owner) continue;
-      const quantity = Math.min(available(d.id), remaining(n.id));
+      const supply = d.inspection ?? d;
+      const quantity = compatibleLot(d,n) ? Math.min(inventory(d,s.matches).available, unallocated(n,s.matches)) : 0;
       const existing = s.matches.find(m => m.donationId === d.id && m.needId === n.id && m.status === "SUGGESTED");
       if (existing) {
-        if (quantity > 0) { existing.quantity = quantity; existing.score = score(n,now); }
-        else { existing.status = "CANCELLED"; existing.withdrawn = true; }
-        continue;
+        if (quantity > 0 && existing.quantity === quantity) { existing.score = score(n,now); continue; }
+        // A stale approval must never reserve a different quantity under the same ID.
+        existing.status = "CANCELLED";
+        existing.withdrawn = true;
       }
-      const supply = d.inspection ?? d;
-      if (quantity <= 0 || demandId(supply.category,supply.size) !== demandId(n.category,n.size) || (supply.group && n.group && supply.group!==n.group)) continue;
+      if (quantity <= 0) continue;
       if (s.matches.some(m => m.donationId === d.id && m.needId === n.id &&
         (m.status === "REJECTED" || (m.status === "CANCELLED" && !m.withdrawn)))) continue;
       s.matches.push({ id: uid(), donationId: d.id, needId: n.id, category: n.category, size: n.size, quantity, condition:supply.condition, photoUrl:d.photoUrl, explanation:["Loại trang phục và kích thước phù hợp.","Lô đồ đã qua kiểm tra thực tế."], score:score(n,now), status: "SUGGESTED" });
@@ -139,7 +136,10 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
     requireCondition(m?.status === "CONFIRMED");
     if (cmd.type === "complete") {
       const n = s.needs.find(row => row.id === m.needId);
-      requireCondition(n && n.status !== "CANCELLED" && n.fulfilled + m.quantity <= n.quantity);
+      const lot = s.donations.find(d=>d.id===m.donationId);
+      requireCondition(lot?.status==="APPROVED" && inventory(lot,s.matches).available >= 0 &&
+        dist.quantity === m.quantity && m.quantity > 0 && n && ["OPEN","PARTIALLY_FULFILLED"].includes(n.status) &&
+        unallocated(n,s.matches) >= 0, "Kho, phiếu bàn giao và nhu cầu chưa khớp. Hãy đối chiếu trước khi trao.");
       n.fulfilled += m.quantity;
       n.status = n.fulfilled === n.quantity ? "FULFILLED" : "PARTIALLY_FULFILLED";
       dist.status = "COMPLETED"; dist.completedAt = new Date().toISOString(); m.status = "COMPLETED";
@@ -173,14 +173,15 @@ export function applyCommand(s: DemoState, actor: { id: string; role: Role }, cm
       if (cmd.type === "approve") {
         const supply=s.donations.find(d=>d.id===m.donationId);
         const demand=s.needs.find(n=>n.id===m.needId);
-        const verified=supply?.inspection ?? supply;
-        requireCondition(verified && demand && supply?.owner!==demand.owner && demandId(verified.category,verified.size)===demandId(demand.category,demand.size)
-          && (!verified.group || !demand.group || verified.group===demand.group),"Loại đồ hoặc cỡ đã thay đổi. Hãy tạo lại đề xuất.");
-        requireCondition(m.quantity <= available(m.donationId) && m.quantity <= remaining(m.needId),
+        requireCondition(supply && demand && supply.owner!==demand.owner && canApprove(m,s.donations,s.needs,s.matches),
           "Kho hoặc nhu cầu đã thay đổi. Hãy chạy lại ghép đôi.");
         m.status = "APPROVED";
         m.expiresAt = new Date(Date.now()+72*60*60*1000).toISOString();
-      } else m.status = "REJECTED";
+      } else {
+        requireCondition(cmd.reason.trim(), "Ghi lý do bỏ đề xuất.");
+        m.status = "REJECTED";
+        m.reason = cmd.reason.trim();
+      }
     }
   }
 }

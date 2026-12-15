@@ -13,19 +13,26 @@ export async function requireRole(request: Request, role: Role) {
   const session = await (await platform).current(request.signal);
   const url = new URL(request.url);
   if (!session) throw redirect("/login?" + new URLSearchParams({ next: url.pathname + url.search }));
-  if (!session.role) throw redirect("/activities?" + new URLSearchParams({next:url.pathname + url.search}));
-  if (session.role !== role) throw redirect("/403");
-  return session;
+  if (session.role === role) return session;
+  if (request.method === "GET" && role !== "ORGANIZATION" && session.role !== "ORGANIZATION") {
+    throw redirect("/activities?" + new URLSearchParams({next:url.pathname + url.search}));
+  }
+  throw redirect("/403");
 }
 function destination(request: Request, role: Role) {
-  const next = new URL(request.url).searchParams.get("next");
-  if (next) {
-    const url = new URL(next, request.url);
-    if (url.origin === new URL(request.url).origin && (["/notifications","/profile","/settings"].includes(url.pathname) || url.pathname.startsWith("/"+role.toLowerCase()+"/"))) {
-      return url.pathname + url.search;
-    }
+  const current = new URL(request.url);
+  const next = current.searchParams.get("next");
+  if (!next) return dashboard(role);
+  let target: URL;
+  try { target = new URL(next, current); }
+  catch { return dashboard(role); }
+  if (target.origin !== current.origin) return dashboard(role);
+  const { pathname, search } = target;
+  if (["/notifications","/profile","/settings"].includes(pathname) || pathname.startsWith("/" + role.toLowerCase() + "/")) {
+    return pathname + search;
   }
-  if(next && /^\/(donor|receiver|organization)\//.test(next)) return "/403";
+  if (pathname.startsWith("/organization/") || (role === "ORGANIZATION" && /^\/(donor|receiver)\//.test(pathname))) return "/403";
+  // A member can choose a different activity from the one that prompted login.
   return dashboard(role);
 }
 export async function authenticate({ request }: ActionFunctionArgs) {
@@ -41,24 +48,21 @@ export async function authenticate({ request }: ActionFunctionArgs) {
       const email = String(fields.get("email") || "").trim();
       const password = String(fields.get("password") || "");
       if (intent === "register") {
-        if(password!==fields.get("confirm") || password.length<8) return {error:"Nhập hai mật khẩu giống nhau, ít nhất 8 ký tự."};
-        await api.register(email,password,String(fields.get("fullName") || "").trim());
-        if (!await api.current()) {
-          const url = new URL(request.url);
-          url.searchParams.set("registered","1");
-          return redirect("/login?" + url.searchParams);
-        }
+        const fullName = String(fields.get("fullName") || "").trim();
+        if (!fullName || fullName.length > 100) return {error:"Nhập họ và tên, tối đa 100 ký tự."};
+        if (password.length < 8) return {error:"Mật khẩu cần có ít nhất 8 ký tự."};
+        if (password !== fields.get("confirm")) return {error:"Hai mật khẩu cần giống nhau."};
+        await api.register(email, password, fullName);
       } else await api.login(email,password);
     }
     const session = await api.current();
-    if (!session) return { error: "Chưa xác nhận được phiên đăng nhập." };
-    if (session.role && (session.role==="ORGANIZATION" || intent!=="register")) return redirect(destination(request,session.role));
-    const selection=fields.get("activity");
-    if(intent==="register" && (selection==="DONOR" || selection==="RECEIVER")) {
-      await api.chooseActivity(selection);
-      const verified=await api.current();
-      if(verified?.id===session.id && verified.role===selection) return redirect(destination(request,selection));
+    if (!session && intent === "register") {
+      const url = new URL(request.url);
+      url.searchParams.set("registered", "1");
+      return redirect("/login?" + url.searchParams);
     }
+    if (!session) return { error: "Chưa xác nhận được phiên đăng nhập." };
+    if (session.role === "ORGANIZATION") return redirect(destination(request, session.role));
     const next = new URL(request.url).searchParams.get("next");
     return redirect("/activities" + (next ? "?" + new URLSearchParams({next}) : ""));
   } catch (error) { return { error: errorMessage(error) }; }

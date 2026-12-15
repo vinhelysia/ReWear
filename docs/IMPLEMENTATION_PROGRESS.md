@@ -1,6 +1,15 @@
 # Tiến độ frontend ReWear
 
-Báo cáo nghiệm thu hiện tại nằm trong [UI_UX_PROGRESS.md](UI_UX_PROGRESS.md). Các mốc dưới đây ghi lại giai đoạn xây dựng nền tảng trước V2.
+## Kiểm định V2 ngày 15/12/2026
+
+[Báo cáo kiểm định frontend](FRONTEND_AUDIT.md) ghi kết quả 27 tiêu chí, luồng 3–5–4–3 và các lỗi theo mức độ. Sau khi trao, lô còn 1 khả dụng, 0 giữ và 3 đã trao. Nhu cầu đạt 3/3. TypeScript, ESLint và build production đạt. Bộ web đạt 42/42, PWA đạt 1/1. Đo 33 màn hình ở 4 chiều rộng trong Chrome.
+
+- Đã đối chiếu [đặc tả V2.0](PRODUCT_SPECIFICATION_V2.md), giữ đăng ký một bước và chọn hoạt động sau đăng nhập. Sáu bài kiểm thử bổ sung kiểm tra quy trình công khai và bộ lọc, đối chiếu nhập kho và tra lô, từ chối nhận, giới hạn hiển thị và thời hạn phân bổ, số liệu HTTP mâu thuẫn và lịch quá giờ.
+
+- Đã sửa tính lại đề xuất, đối chiếu tồn và bàn giao, ẩn thông tin kho, nhóm nhu cầu theo danh mục, khóa trường theo nhu cầu, lý do từ chối, thông báo, điều hướng và lỗi dữ liệu phụ trên trang tổng quan.
+- Còn phụ thuộc [API V2](FRONTEND_INTEGRATION.md), phân quyền nhiều tổ chức, giao dịch PostgreSQL, kiểm tra trên thiết bị thật và tối ưu gói JS. Django pilot có quy tắc riêng về lượng đã cam kết.
+
+Danh sách màn hình nằm trong [UI_UX_PROGRESS.md](UI_UX_PROGRESS.md). Các mốc dưới đây ghi lại giai đoạn xây dựng nền tảng trước V2.
 
 ## FE-01 · Nền tảng
 

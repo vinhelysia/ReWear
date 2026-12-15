@@ -46,7 +46,7 @@ test("a failed password reset request can be retried without a false success", a
   await expect(page.getByText(/Nếu email phù hợp/)).toBeVisible();
 });
 
-test("guided registration chooses an activity and switches with the same account", async ({ page }) => {
+test("single-form registration leaves activity unset until the member chooses, then allows switching", async ({ page }) => {
   let registered = false;
   let role: string | null = null;
   await page.route("**/api/v1/auth/me", route => registered ? route.fulfill({json:{id:"member-1",role}}) : route.fulfill({status:401}));
@@ -63,18 +63,70 @@ test("guided registration chooses an activity and switches with the same account
   for (const endpoint of ["donations","needs","distributions","matches","notifications","community-needs"]) {
     await page.route("**/api/v1/"+endpoint,route => route.fulfill({json:[]}));
   }
-  await page.goto("/register");
-  await expect(page.getByRole("combobox")).toHaveCount(0);
-  await page.getByRole("button",{name:"Tiếp tục"}).click();
+  await page.goto("/register?next=%2Freceiver%2Fneeds%2Fnew");
+  await expect(page.getByRole("heading",{name:"Tạo tài khoản"})).toBeVisible();
+  await expect(page.locator('main [name="activity"], main [type="radio"], main select')).toHaveCount(0);
+  await expect(page.getByText(/Bước \d|Tiếp tục|Tôi muốn quyên góp|Tôi cần quần áo/)).toHaveCount(0);
   await page.getByLabel("Họ và tên").fill("Mai");
   await page.getByLabel("Email",{exact:true}).fill("mai@example.org");
   await page.getByLabel("Mật khẩu",{exact:true}).fill("local-fixture-pass");
-  await page.getByLabel("Xác nhận mật khẩu").fill("local-fixture-pass");
-  await page.getByRole("button",{name:"Tiếp tục"}).click();
+  await page.getByLabel("Xác nhận mật khẩu").fill("different-password");
   await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await expect(page.getByRole("alert")).toContainText("Hai mật khẩu cần giống nhau");
+  expect(registered).toBe(false);
+  await page.getByLabel("Xác nhận mật khẩu").fill("local-fixture-pass");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await expect(page.getByRole("heading",{name:"Bạn muốn làm gì?"})).toBeVisible();
+  expect(role).toBeNull();
+  await page.getByRole("button",{name:"Tôi muốn quyên góp",exact:true}).click();
   await expect(page).toHaveURL(/donor\/dashboard$/);
+  expect(role).toBe("DONOR");
   await page.getByLabel("Menu tài khoản").click();
   await page.getByRole("link",{name:"Chọn hoạt động"}).click();
-  await page.getByRole("button",{name:"Đăng nhu cầu nhận đồ"}).click();
+  await page.getByRole("button",{name:"Tôi cần quần áo",exact:true}).click();
   await expect(page).toHaveURL(/receiver\/dashboard$/);
+  expect(role).toBe("RECEIVER");
+});
+
+test("mobile signup without a session waits for login and keeps the requested activity link", async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  let signedIn = false;
+  let role = "DONOR";
+  let changes = 0;
+  await page.route("**/api/v1/auth/me", route => signedIn
+    ? route.fulfill({json:{id:"member-2", role}})
+    : route.fulfill({status:401}));
+  await page.route("**/api/v1/auth/register", route => route.fulfill({status:204}));
+  await page.route("**/api/v1/auth/login", route => {
+    signedIn = true;
+    return route.fulfill({status:204});
+  });
+  await page.route("**/api/v1/auth/activity", route => {
+    changes++;
+    role = route.request().postDataJSON().activity;
+    return route.fulfill({status:204});
+  });
+  await page.route("**/api/v1/notifications", route => route.fulfill({json:[]}));
+
+  await page.goto("/receiver/needs/new");
+  await page.getByRole("link",{name:"Đăng ký tài khoản"}).click();
+  await page.getByLabel("Họ và tên").fill("Lan");
+  await page.getByLabel("Email",{exact:true}).fill("lan@example.org");
+  await page.getByLabel("Mật khẩu",{exact:true}).fill("local-fixture-pass");
+  await page.getByLabel("Xác nhận mật khẩu").fill("local-fixture-pass");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await expect(page.getByText("Tài khoản đã được tạo. Vui lòng đăng nhập.")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Tôi cần quần áo"})).toHaveCount(0);
+  await page.getByLabel("Email",{exact:true}).fill("lan@example.org");
+  await page.getByLabel("Mật khẩu",{exact:true}).fill("local-fixture-pass");
+  await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Tôi muốn quyên góp"})).toBeVisible();
+  expect(changes).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("button",{name:"Tôi cần quần áo"}).press("Enter");
+  await expect(page).toHaveURL(/\/receiver\/needs\/new$/);
+  await expect(page.getByRole("heading",{name:"Tạo nhu cầu quần áo"})).toBeVisible();
+  expect(changes).toBe(1);
+  expect(role).toBe("RECEIVER");
 });

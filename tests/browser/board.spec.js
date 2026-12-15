@@ -11,7 +11,7 @@ async function register(page, name, role) {
   await page.getByLabel("Nhập lại mật khẩu").fill(password);
   await page.getByRole("button", { name: "Tạo tài khoản" }).click();
   await expect(page.getByRole("heading", { name: "Bạn muốn làm gì?" })).toBeVisible();
-  await page.getByRole("button", { name: role === "donor" ? "Quyên góp quần áo" : "Đăng nhu cầu nhận đồ" }).click();
+  await page.getByRole("button", { name: role === "donor" ? "Tôi muốn quyên góp" : "Tôi cần quần áo" }).click();
 }
 
 test("donation is verified, matched, accepted, scheduled and handed over by three separate sessions", async ({ browser }) => {

@@ -10,7 +10,7 @@ async function signIn(page: Page, role: string, path: string) {
   await expect(page).toHaveURL(/\/login\?/);
   await page.getByLabel("Tài khoản minh họa").selectOption(role === "DONOR" ? "mai" : role === "RECEIVER" ? "lan" : "club");
   await page.getByRole("button",{ name:"Vào khu vực thử nghiệm" }).click();
-  if (role !== "ORGANIZATION") await page.getByRole("button",{name: role === "DONOR" ? "Quyên góp quần áo" : "Đăng nhu cầu nhận đồ"}).click();
+  if (role !== "ORGANIZATION") await page.getByRole("button",{name: role === "DONOR" ? "Tôi muốn quyên góp" : "Tôi cần quần áo"}).click();
   await expect(page).toHaveURL(demo+path);
   page.on("dialog", dialog => dialog.accept());
 }
@@ -32,6 +32,8 @@ test("three roles verify actual quantity, reserve, accept, schedule and count on
   await signIn(org,"ORGANIZATION","/organization/verification");
   await expect(org.getByRole("img",{name:"Áo sơ mi"})).toBeVisible();
   await org.getByLabel("Số món thực tế đạt yêu cầu").fill("3");
+  await expect(org.getByLabel("Vị trí lưu kho")).toHaveValue("");
+  await org.getByLabel("Vị trí lưu kho").fill("Kệ A1");
   await org.getByLabel("Tôi đã kiểm tra trực tiếp trang phục.").check();
   await org.getByRole("button",{name:"Duyệt vào kho"}).click();
   await expect(org.getByText("Danh sách hiện đang trống.")).toBeVisible();

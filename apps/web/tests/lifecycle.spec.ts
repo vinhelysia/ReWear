@@ -2,6 +2,33 @@ import { expect,test } from "@playwright/test";
 import type { Platform } from "../src/services/platform";
 import type { DemoState } from "../src/services/demo/store";
 const base="http://127.0.0.1:4180";
+test("one member can request clothing, open donations and return to the same request",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base+"/activities");
+  await expect(page.getByRole("heading",{name:"Đăng nhập"})).toBeVisible();
+  await page.getByRole("button",{name:"Vào khu vực thử nghiệm"}).click();
+  await page.getByRole("button",{name:"Tôi cần quần áo"}).click();
+  await expect(page).toHaveURL(base+"/receiver/dashboard");
+  await page.getByRole("link",{name:"Tạo nhu cầu",exact:true}).click();
+  await page.getByLabel("Loại đồ",{exact:true}).fill("Áo khoác xanh");
+  await page.getByLabel("Cỡ",{exact:true}).fill("L");
+  await page.getByRole("button",{name:"Tiếp tục"}).click();
+  await page.getByRole("button",{name:"Tiếp tục"}).click();
+  await page.getByRole("button",{name:"Gửi nhu cầu"}).click();
+  await expect(page.getByText("Đang tìm quần áo · Đã trao 0/1 món")).toBeVisible();
+  const requestPath = new URL(page.url()).pathname;
+
+  await page.goto(base+"/donor/donations/new");
+  await expect(page.getByRole("heading",{name:"Bạn muốn làm gì?"})).toBeVisible();
+  await page.getByRole("button",{name:"Tôi muốn quyên góp"}).click();
+  await expect(page.getByRole("heading",{name:"Quyên góp quần áo"})).toBeVisible();
+  await page.getByRole("button",{name:"Menu",exact:true}).click();
+  await page.getByRole("dialog").getByRole("link",{name:"Chọn hoạt động"}).click();
+  await page.getByRole("button",{name:"Tôi cần quần áo"}).click();
+  await page.getByRole("link",{name:/Áo khoác xanh/}).click();
+  await expect(page).toHaveURL(base+requestPath);
+  await expect(page.getByText("Đang tìm quần áo · Đã trao 0/1 món")).toBeVisible();
+});
 test("expired approval releases the batch without exposing another receiver or adding impact",async({page})=>{
   await page.goto(base+"/about");
   const result=await page.evaluate(async()=>{
@@ -30,10 +57,11 @@ test("expired approval releases the batch without exposing another receiver or a
   expect(result.href).toMatch(/^\/receiver\/needs\//);
 });
 test("mock password recovery is single-use and survives a page reload",async({page})=>{
-  await page.goto(base+"/register");await page.getByRole("button",{name:"Tiếp tục"}).click();
+  await page.goto(base+"/register");
   await page.getByLabel("Họ và tên").fill("An");await page.getByLabel("Email",{exact:true}).fill("an@example.test");
   await page.getByLabel("Mật khẩu",{exact:true}).fill("first-test-pass");await page.getByLabel("Xác nhận mật khẩu").fill("first-test-pass");
-  await page.getByRole("button",{name:"Tiếp tục"}).click();await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await page.getByRole("button",{name:"Tôi muốn quyên góp"}).click();
   await expect(page.getByRole("heading",{name:"Chào bạn, An"})).toBeVisible();
   await page.goto(base+"/profile");await page.getByLabel("Tên hiển thị").fill("An Nguyễn");
   await page.getByRole("button",{name:"Lưu thay đổi"}).click();await expect(page.getByText("Đã lưu thay đổi.")).toBeVisible();
@@ -45,6 +73,6 @@ test("mock password recovery is single-use and survives a page reload",async({pa
   await page.reload();await page.getByLabel("Mật khẩu mới").fill("third-test-pass");await page.getByLabel("Nhập lại mật khẩu").fill("third-test-pass");
   await page.getByRole("button",{name:"Cập nhật mật khẩu"}).click();await expect(page.getByRole("alert")).toContainText("đã được sử dụng");
   await page.goto(base+"/login");await page.getByLabel("Email",{exact:true}).fill("an@example.test");await page.getByLabel("Mật khẩu",{exact:true}).fill("second-test-pass");
-  await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();await page.getByRole("button",{name:"Quyên góp quần áo"}).click();
+  await page.getByRole("button",{name:"Đăng nhập",exact:true}).click();await page.getByRole("button",{name:"Tôi muốn quyên góp"}).click();
   await expect(page.getByRole("heading",{name:"Chào bạn, An Nguyễn"})).toBeVisible();
 });

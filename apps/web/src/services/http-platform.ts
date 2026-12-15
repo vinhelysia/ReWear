@@ -1,7 +1,8 @@
 import axios, { type AxiosInstance } from "axios";
 import { z } from "zod";
 import { httpSession } from "./http-session";
-import { donation, need, match, distribution, communityNeed, impact, contribution, notice, type Platform, type Command } from "./platform";
+import { consistentDemand, consistentHandovers, consistentStock } from "../features/workspace/quantities";
+import { donation, donorView, receiverAllocations, need, match, distribution, communityNeed, impact, contribution, notice, type Platform, type Command } from "./platform";
 
 function endpoint(cmd: Command): [string, object] {
   const id = "id" in cmd ? encodeURIComponent(cmd.id) : "";
@@ -22,7 +23,7 @@ function endpoint(cmd: Command): [string, object] {
     case "cancelDistribution": return [`/distributions/${id}/cancel`, {}];
     case "cancelNeed": return [`/needs/${id}/cancel`, {}];
     case "approve": return [`/matches/${id}/approve`, {}];
-    case "decline": return [`/matches/${id}/reject`, {}];
+    case "decline": return [`/matches/${id}/reject`, {reason:cmd.reason}];
     case "confirm": return [`/matches/${id}/confirm`, {}];
     case "refuse": return [`/matches/${id}/decline`, {}];
   }
@@ -67,7 +68,10 @@ export function httpPlatform(client: AxiosInstance): Platform {
     requestReset: email => ack("/auth/forgot-password", {email}),
     resetPassword: (token,password) => ack("/auth/reset-password", {token,password}),
     notices: signal => list("/notifications", notice, signal),
-    readNotices:id=>ack(id ? "/notifications/"+encodeURIComponent(id)+"/read" : "/notifications/read-all",{}),
+    readNotices:async id=>{
+      if (id) await post("/notifications/"+encodeURIComponent(id)+"/read",{},undefined,"patch");
+      else await ack("/notifications/read-all",{});
+    },
     community: signal => list("/community-needs", communityNeed, signal),
     async impact(signal) { return impact.parse((await client.get<unknown>("/analytics/public", { signal })).data); },
     async workspace(role, signal, section = "dashboard", id) {
@@ -80,12 +84,20 @@ export function httpPlatform(client: AxiosInstance): Platform {
         id && section === "donations" ? detail("/donations",donation) :
           role !== "RECEIVER" && needsSection("donations","verification","inventory","matching","impact","analytics") ? list("/donations", donation, signal) : [],
         id && section === "needs" ? detail("/needs",need) :
-          role !== "DONOR" && needsSection("needs","matching","analytics","distributions") ? list("/needs", need, signal) : [],
+          role !== "DONOR" && needsSection("needs","matching","matches","inventory","analytics","distributions") ? list("/needs", need, signal) : [],
         role !== "DONOR" && needsSection("inventory","needs","matching","matches","analytics","distributions") ? list("/matches", match, signal) : [],
         (role === "RECEIVER" || org) && needsSection("matching","distributions","analytics","needs","inventory","matches") ? list("/distributions", distribution, signal) : [],
         role === "DONOR" && needsSection("impact") ? client.get<unknown>("/analytics/donor", { signal }).then(r => contribution.parse(r.data)) : undefined,
       ]);
-      return { donations, needs, matches, distributions, contribution: summary };
+      if (org && needsSection("matching","inventory","analytics") && donations.some(d=>!consistentStock(d,matches))) {
+        throw new Error("Số liệu kho chưa khớp với các phân bổ. Hãy tải lại để đối chiếu.");
+      }
+      if (role !== "DONOR" && needsSection("inventory","needs","matching","matches","analytics","distributions") && !consistentHandovers(matches,distributions)) {
+        throw new Error("Phiếu bàn giao chưa khớp với phân bổ. Hãy tải lại để đối chiếu.");
+      }
+      if (!consistentDemand(needs,matches)) throw new Error("Số lượng đang giữ hoặc đã trao chưa khớp với nhu cầu. Hãy tải lại để đối chiếu.");
+      if (role==="RECEIVER") return {donations:[],needs,...receiverAllocations(needs,matches,distributions)};
+      return { donations:role==="DONOR" ? donations.map(donorView) : donations, needs, matches, distributions, contribution: summary };
     },
     async execute(command, key, progress) {
       const [path, body] = endpoint(command);

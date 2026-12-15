@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Form,Link,NavLink,Outlet,useLocation,useNavigation,useRouteLoaderData,useRouteError,isRouteErrorResponse,useRevalidator } from "react-router-dom";
 import { ArrowUpRight,Bell,ChevronDown,Menu,RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,13 @@ export function Problem({forbidden=false}:{forbidden?:boolean}) {
 }
 export function Layout() {
   const viewer=useRouteLoaderData<typeof loadViewer>("root"),nav=useNavigation(),{pathname,search}=useLocation();
+  const lastPath = useRef(pathname);
+  useEffect(()=>{
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    document.getElementById("content")?.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  },[pathname]);
   const {revalidate}=useRevalidator(),session=viewer?.session,role=session?.role;
   useEffect(()=>{
     document.documentElement.classList.toggle("large-text",localStorage.getItem("rewear.text.large")==="true");
@@ -31,7 +38,7 @@ export function Layout() {
   const account=<><NavLink to="/profile">Hồ sơ cá nhân</NavLink><NavLink to="/settings">Cài đặt tài khoản</NavLink>
     {role!=="ORGANIZATION" && <NavLink to="/activities">Chọn hoạt động</NavLink>}
     <Form method="post" action="/logout"><Button variant="secondary" type="submit" disabled={nav.state!=="idle"}>Đăng xuất</Button></Form></>;
-  const auth=session ? <><NavLink to={role ? dashboard(role) : "/activities"}>Không gian của tôi</NavLink><NavLink aria-label={"Thông báo"+(viewer?.unread ? " · "+viewer.unread+" chưa đọc" : "")} to="/notifications"><Bell size={18}/>{!!viewer?.unread && <b>{viewer.unread}</b>}</NavLink></> :
+  const auth=session ? <><NavLink to={role ? dashboard(role) : "/activities"}>Không gian của tôi</NavLink><NavLink className="notice-link" aria-label={"Thông báo"+(viewer?.unread ? " · "+viewer.unread+" chưa đọc" : "")} to="/notifications"><Bell aria-hidden size={18}/><span className="lg:sr-only">Thông báo</span>{!!viewer?.unread && <b>{viewer.unread}</b>}</NavLink></> :
     <><NavLink to="/login">Đăng nhập</NavLink><NavLink className="join-link" to="/register">Tham gia ngay <ArrowUpRight size={16}/></NavLink></>;
   const brand=<Link className="brand" to="/" aria-label="ReWear – Trang chủ">ReWear<span>.</span></Link>;
   return <div className="site"><a className="skip-content" href="#content">Đến nội dung chính</a>
@@ -43,7 +50,7 @@ export function Layout() {
     {viewer?.error && <aside className="session-error" role="status">Chưa thể kiểm tra phiên đăng nhập. <button type="button" onClick={()=>void revalidate()}>Thử lại</button></aside>}
     {nav.state!=="idle" && <div role="status" className="loading-notice">Đang xử lý…</div>}
     <main id="content" tabIndex={-1} className="content"><Outlet/></main>
-    <footer><div className="container-row">{brand}<nav aria-label="Chân trang"><Link to="/about">Về dự án</Link><Link to="/privacy">Quyền riêng tư</Link><Link to="/terms">Điều khoản</Link></nav></div></footer>
+    <footer><div className="container-row"><div>{brand}<p className="metadata">© ReWear · Trao quần áo theo nhu cầu cộng đồng.</p></div><nav aria-label="Chân trang"><Link to="/about">Về dự án</Link><Link to="/privacy">Quyền riêng tư</Link><Link to="/terms">Điều khoản</Link></nav></div></footer>
     {role && pathname.startsWith("/"+role.toLowerCase()+"/") && <nav className="bottom-nav" aria-label="Truy cập nhanh"><Link to={dashboard(role)}>Tổng quan</Link><Link to={role==="DONOR" ? "/donor/donations/new" : role==="RECEIVER" ? "/receiver/matches" : "/organization/verification"}>{role==="DONOR" ? "Quyên góp mới" : role==="RECEIVER" ? "Đề xuất" : "Kiểm duyệt"}</Link><Link to="/notifications">Thông báo</Link></nav>}
   </div>;
 }
